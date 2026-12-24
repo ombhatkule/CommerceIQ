@@ -11,15 +11,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import project_root
+from src.workspace import show_chart
+
+from src.data_loader import file_version, project_root
 
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 DEFAULT_THRESHOLD = 0.50
@@ -269,33 +271,34 @@ def _delivery_kpis(frame: pd.DataFrame) -> Dict[str, Optional[float]]:
     }
 
 
-def _load_model_paths() -> Dict[str, Path]:
-    model_dir = project_root() / "models"
-    paths = {name: model_dir / filename for name, filename in MODEL_FILES.items()}
-    missing = [str(path) for path in paths.values() if not path.is_file()]
-    if missing:
-        raise FileNotFoundError("Saved delivery model files were not found: " + ", ".join(missing))
-    return paths
+def load_delivery_model(name: str):
+    path = project_root() / "models" / MODEL_FILES[name]
+    return _read_model(name, file_version(path))
 
 
-@st.cache_resource(show_spinner="Loading saved delivery-risk pipelines...")
 def load_delivery_models() -> Dict[str, object]:
-    """Load saved pipelines and verify their exact persisted feature contract."""
-    models: Dict[str, object] = {}
-    for name, path in _load_model_paths().items():
+    """All pipelines are needed only for comparative validation curves."""
+    return {name: load_delivery_model(name) for name in MODEL_FILES}
+
+
+@st.cache_resource(show_spinner="Loading saved delivery pipeline...", max_entries=len(MODEL_FILES))
+def _read_model(name: str, version: tuple):
+    path = Path(version[0])
+    try:
         model = joblib.load(path)
-        actual_features = list(getattr(model, "feature_names_in_", []))
-        if actual_features != list(FEATURE_COLUMNS):
-            raise ValueError(
-                f"{name} feature schema does not match the documented 21 training features."
-            )
-        if not callable(getattr(model, "predict_proba", None)):
-            raise ValueError(f"{name} does not expose a saved predict_proba interface.")
-        classes = list(getattr(model, "classes_", []))
-        if 1 not in classes:
-            raise ValueError(f"{name} does not include the documented positive class (1).")
-        models[name] = model
-    return models
+    except (OSError, EOFError, ImportError) as exc:
+        raise ValueError(f"Could not load the saved {name} pipeline. Check the model file and dependencies.") from exc
+    actual_features = list(getattr(model, "feature_names_in_", []))
+    if actual_features != list(FEATURE_COLUMNS):
+        raise ValueError(
+            f"{name} feature schema does not match the documented 21 training features."
+        )
+    if not callable(getattr(model, "predict_proba", None)):
+        raise ValueError(f"{name} does not expose a saved predict_proba interface.")
+    classes = list(getattr(model, "classes_", []))
+    if 1 not in classes:
+        raise ValueError(f"{name} does not include the documented positive class (1).")
+    return model
 
 
 def _predict(
@@ -304,13 +307,18 @@ def _predict(
     threshold: float,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Return uncalibrated scores and threshold decisions from a saved pipeline."""
-    validate_feature_frame(features)
-    probabilities = model.predict_proba(features)
-    classes = list(model.classes_)
-    positive_index = classes.index(1)
-    scores = np.asarray(probabilities[:, positive_index], dtype=float)
-    if not np.isfinite(scores).all():
-        raise ValueError("The saved pipeline returned a non-finite risk score.")
+    features = validate_feature_frame(features)
+    positive_index = list(model.classes_).index(1)
+    scores = np.empty(len(features), dtype=float)
+    for start in range(0, len(features), 4096):
+        batch = features.iloc[start : start + 4096]
+        probabilities = np.asarray(model.predict_proba(batch), dtype=float)
+        if probabilities.shape != (len(batch), len(model.classes_)):
+            raise ValueError("The saved pipeline returned an unexpected number of rows or classes.")
+        if (not np.isfinite(probabilities).all() or (probabilities < 0).any()
+                or (probabilities > 1).any() or not np.allclose(probabilities.sum(axis=1), 1)):
+            raise ValueError("The saved pipeline returned invalid class probabilities.")
+        scores[start : start + len(batch)] = probabilities[:, positive_index]
     return scores, scores >= threshold
 
 
@@ -536,7 +544,7 @@ def _render_historical(frame: pd.DataFrame) -> None:
                 xaxis_gridcolor=GRID,
                 legend_title_text="",
             )
-            st.plotly_chart(fig, width="stretch", key="delivery_monthly_chart")
+            show_chart(fig, width="stretch", key="delivery_monthly_chart")
     with right:
         st.markdown('<div class="section-title">State-wise historical delays</div>', unsafe_allow_html=True)
         states = _state_performance(frame)
@@ -573,7 +581,7 @@ def _render_historical(frame: pd.DataFrame) -> None:
                 yaxis_gridcolor=GRID,
                 coloraxis_colorbar_title="Late rate",
             )
-            st.plotly_chart(fig, width="stretch", key="delivery_state_chart")
+            show_chart(fig, width="stretch", key="delivery_state_chart")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -598,7 +606,7 @@ def _render_historical(frame: pd.DataFrame) -> None:
                 yaxis_gridcolor=GRID,
                 showlegend=False,
             )
-            st.plotly_chart(fig, width="stretch", key="delivery_time_histogram")
+            show_chart(fig, width="stretch", key="delivery_time_histogram")
     with right:
         st.markdown('<div class="section-title">Freight and delivery relationship</div>', unsafe_allow_html=True)
         freight = _freight_delivery_summary(frame)
@@ -629,7 +637,7 @@ def _render_historical(frame: pd.DataFrame) -> None:
                 yaxis_gridcolor=GRID,
                 coloraxis_showscale=False,
             )
-            st.plotly_chart(fig, width="stretch", key="delivery_freight_chart")
+            show_chart(fig, width="stretch", key="delivery_freight_chart")
 
     resolved = frame.loc[frame["delivery_resolved"]]
     st.markdown('<div class="section-title">Historical late delivery vs. ML target</div>', unsafe_allow_html=True)
@@ -702,8 +710,8 @@ def _render_historical_insights(
             )
 
 
+@st.fragment
 def _render_single_prediction(
-    model: object,
     model_name: str,
     threshold: float,
 ) -> None:
@@ -789,8 +797,12 @@ def _render_single_prediction(
             if feature in INTEGER_COLUMNS
             else float(value)
         )
-    features = validate_feature_frame(pd.DataFrame([row], columns=FEATURE_COLUMNS))
-    scores, decisions = _predict(model, features, threshold)
+    features = pd.DataFrame([row], columns=FEATURE_COLUMNS)
+    try:
+        scores, decisions = _predict(load_delivery_model(model_name), features, threshold)
+    except (OSError, ValueError, TypeError) as exc:
+        st.error(f"Could not score orders: {exc}")
+        return
     is_flagged = bool(decisions[0])
     st.markdown("---")
     score_col, outcome_col = st.columns(2, gap="medium")
@@ -813,8 +825,9 @@ def _render_single_prediction(
     )
 
 
+@st.fragment
 def _render_batch_prediction(
-    model: object,
+    active: bool,
     model_name: str,
     threshold: float,
 ) -> None:
@@ -828,6 +841,9 @@ def _render_batch_prediction(
         type=["csv"],
         key="delivery_batch_upload",
     )
+    # Keep the uploader mounted across tab switches without rescoring a hidden file.
+    if not active:
+        return
     if uploaded is None:
         st.info("Choose a compatible CSV to run saved-pipeline inference.")
         return
@@ -837,11 +853,10 @@ def _render_batch_prediction(
         st.error(f"Could not read the uploaded CSV: {exc}")
         return
     try:
-        features = validate_feature_frame(frame)
-    except ValueError as exc:
-        st.error(str(exc))
+        scores, decisions = _predict(load_delivery_model(model_name), frame, threshold)
+    except (OSError, ValueError, TypeError) as exc:
+        st.error(f"Could not score orders: {exc}")
         return
-    scores, decisions = _predict(model, features, threshold)
     results = pd.DataFrame(
         {
             "model": model_name,
@@ -945,7 +960,7 @@ def _render_model_performance(
             yaxis_gridcolor=GRID,
             legend_title_text="",
         )
-        st.plotly_chart(fig, width="stretch", key="delivery_ap_chart")
+        show_chart(fig, width="stretch", key="delivery_ap_chart")
     with right:
         fig = px.bar(
             summary,
@@ -963,7 +978,7 @@ def _render_model_performance(
             yaxis_gridcolor=GRID,
             legend_title_text="",
         )
-        st.plotly_chart(fig, width="stretch", key="delivery_roc_chart")
+        show_chart(fig, width="stretch", key="delivery_roc_chart")
 
     confusion = TEST_CONFUSION[selected_model]
     tn, fp, fn, tp = confusion
@@ -990,7 +1005,7 @@ def _render_model_performance(
         paper_bgcolor="white",
         plot_bgcolor="white",
     )
-    st.plotly_chart(fig, width="stretch", key="delivery_confusion_matrix")
+    show_chart(fig, width="stretch", key="delivery_confusion_matrix")
 
     st.markdown('<div class="section-title">Saved-pipeline feature interpretation</div>', unsafe_allow_html=True)
     importance = _feature_importance(models[selected_model], selected_model)
@@ -1020,7 +1035,7 @@ def _render_model_performance(
             yaxis_gridcolor=GRID,
             coloraxis_showscale=False,
         )
-        st.plotly_chart(fig, width="stretch", key="delivery_feature_importance")
+        show_chart(fig, width="stretch", key="delivery_feature_importance")
         st.caption(
             "Logistic coefficients describe conditional associations in model log-odds; tree importances are model-specific split diagnostics. "
             "Neither is causal. The saved report notes class imbalance and validation-to-test degradation."
@@ -1032,11 +1047,15 @@ def _render_model_performance(
     )
 
 
-@st.cache_data(show_spinner=False)
 def _load_test_labels() -> Optional[pd.Series]:
-    label_path = project_root() / "data" / "processed" / "y_test.joblib"
-    feature_path = project_root() / "data" / "processed" / "X_test.joblib"
-    order_id_path = project_root() / "data" / "processed" / "test_order_ids.joblib"
+    root = project_root() / "data" / "processed"
+    files = ("y_test.joblib", "X_test.joblib", "test_order_ids.joblib")
+    return _read_test_labels(tuple(file_version(root / name) for name in files))
+
+
+@st.cache_data(show_spinner=False, max_entries=1)
+def _read_test_labels(versions: tuple) -> Optional[pd.Series]:
+    label_path, feature_path, order_id_path = (Path(entry[0]) for entry in versions)
     if not label_path.is_file() or not feature_path.is_file() or not order_id_path.is_file():
         return None
     labels = joblib.load(label_path)
@@ -1066,7 +1085,7 @@ def _load_test_labels() -> Optional[pd.Series]:
 
 
 def _render_prediction_section(
-    models: Dict[str, object],
+    active: bool,
     model_name: str,
     threshold: float,
 ) -> None:
@@ -1077,9 +1096,9 @@ def _render_prediction_section(
     )
     single_tab, batch_tab = st.tabs(["Single order", "Batch CSV"])
     with single_tab:
-        _render_single_prediction(models[model_name], model_name, threshold)
+        _render_single_prediction(model_name, threshold)
     with batch_tab:
-        _render_batch_prediction(models[model_name], model_name, threshold)
+        _render_batch_prediction(active, model_name, threshold)
 
 
 def render_delivery_risk_prediction(data: Dict[str, pd.DataFrame]) -> None:
@@ -1095,17 +1114,7 @@ def render_delivery_risk_prediction(data: Dict[str, pd.DataFrame]) -> None:
         st.error("Order history was not provided by the shared dashboard data loader.")
         return
     try:
-        historical_delivery_frame(orders)
-        models = load_delivery_models()
-        test_labels = _load_test_labels()
         filters = _read_filters(orders)
-        filtered = filter_delivery_orders(
-            orders,
-            filters[0],
-            filters[1],
-            filters[2],
-            filters[3],
-        )
     except (FileNotFoundError, ValueError, OSError, TypeError) as exc:
         st.error(f"Delivery risk page could not initialize: {exc}")
         return
@@ -1114,11 +1123,18 @@ def render_delivery_risk_prediction(data: Dict[str, pd.DataFrame]) -> None:
         "Historical dataset only; it does not represent live operations. Historical late status (>0 days) is separate from the ML label (>3 calendar days late)."
     )
     overview_tab, prediction_tab, performance_tab = st.tabs(
-        ["Delivery overview", "Interactive prediction", "Model performance"]
+        ["Delivery overview", "Interactive prediction", "Model performance"],
+        key="delivery_risk_prediction_tabs", on_change="rerun",
     )
-    with overview_tab:
-        _render_historical(filtered)
+    if overview_tab.open:
+        with overview_tab:
+            _render_historical(filter_delivery_orders(orders, *filters[:4]))
     with prediction_tab:
-        _render_prediction_section(models, filters[4], filters[5])
-    with performance_tab:
-        _render_model_performance(models, filters[4], test_labels)
+        _render_prediction_section(prediction_tab.open, filters[4], filters[5])
+    if performance_tab.open:
+        with performance_tab:
+            try:
+                model_name = filters[4]
+                _render_model_performance({model_name: load_delivery_model(model_name)}, model_name, _load_test_labels())
+            except (FileNotFoundError, ValueError, OSError, TypeError) as exc:
+                st.error(f"Delivery evaluation unavailable: {exc}")

@@ -1,0 +1,37 @@
+name: Linux container check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Compose and build the CPU image
+        run: |
+          docker compose config --quiet
+          docker build --pull -t commerceiq:check .
+      - name: Verify a source-only image and fail closed without mounted files
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp commerceiq:check python -c '
+          import os
+          from pathlib import Path
+          import deploy
+          assert os.getuid() == 10001
+          assert len(deploy.runtime_files()) == 24
+          assert all(not Path(p).exists() for p in ["data", "models", "hub", ".streamlit/secrets.toml", ".git"])
+          try:
+              deploy.check(Path.cwd())
+          except ValueError as error:
+              assert "Missing runtime file" in str(error)
+          else:
+              raise RuntimeError("Unprovisioned image passed preflight")'
+          docker run --rm --network none commerceiq:check cat installed-linux.txt > installed-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-linux
+          path: installed-linux.txt

@@ -7,6 +7,10 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from src.workspace import show_chart
+from src.customer_sentiment import REVIEW_FILES
+from src.data_loader import DATA_FILES, file_version, project_root
+
 from src.ai_engine import (
     AnalyticsAnswer,
     answer_business_question,
@@ -19,7 +23,7 @@ from src.ai_engine import (
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
+CYAN = "#0891A8"
 GRID = "#E8EDF4"
 SUGGESTED_QUESTIONS = (
     "What is our total revenue?",
@@ -34,40 +38,13 @@ SUGGESTED_QUESTIONS = (
 )
 
 
-def _render_styles() -> None:
-    st.markdown(
-        """
-        <style>
-        .ai-hero {
-            background: #fff; border: 1px solid #E5EAF1; border-radius: 14px;
-            padding: 21px 23px; margin: 8px 0 16px;
-        }
-        .ai-status {
-            border: 1px solid #DCE7F5; background: #F8FAFC; border-radius: 10px;
-            color: #475569; font-size: 12px; padding: 10px 12px; margin: 8px 0 14px;
-        }
-        .ai-insight-card {
-            height: 100%; min-height: 122px; border: 1px solid #E5EAF1;
-            background: #fff; border-radius: 12px; padding: 15px 16px;
-            box-shadow: 0 2px 6px rgba(16,29,53,.035);
-        }
-        .ai-insight-title { color: #64748B; font-size: 12px; font-weight: 600; margin-bottom: 7px; }
-        .ai-insight-body { color: #172033; font-size: 13px; line-height: 1.5; }
-        .ai-insight-source { color: #94A3B8; font-size: 11px; margin-top: 9px; }
-        [data-testid="stChatMessage"] {
-            border: 1px solid #E5EAF1; border-radius: 12px; padding: 13px 15px;
-            background: #fff;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def _get_snapshot(data: Dict[str, pd.DataFrame]) -> Dict[str, Dict[str, Any]]:
-    if "ai_analytics_snapshot" not in st.session_state:
+    root = project_root()
+    version = tuple(file_version(root / path) for path in (*DATA_FILES.values(), *REVIEW_FILES))
+    if st.session_state.get("ai_snapshot_version") != version or "ai_analytics_snapshot" not in st.session_state:
         with st.spinner("Preparing verified business analytics..."):
             st.session_state["ai_analytics_snapshot"] = build_analytics_snapshot(data)
+            st.session_state["ai_snapshot_version"] = version
     return st.session_state["ai_analytics_snapshot"]
 
 
@@ -201,14 +178,15 @@ def _render_answer(
     provider_status: str,
     chart_key: str,
 ) -> None:
+    st.caption("CommerceIQ  ·  Local analytics")
     st.markdown(answer.response)
     if context:
-        st.markdown(f"**Additional qualitative context:** {context}")
+        st.info(f"**AI commentary**\n\n{context}", icon=":material/auto_awesome:")
     st.caption(provider_status)
 
     figure = _answer_figure(answer)
     if figure is not None:
-        st.plotly_chart(figure, width="stretch", key=chart_key)
+        show_chart(figure, width="stretch", key=chart_key)
     elif answer.chart_data is not None and not answer.chart_data.empty:
         st.dataframe(answer.chart_data, hide_index=True, width="stretch")
 
@@ -298,26 +276,12 @@ def _history_download(history: List[Dict[str, Any]]) -> str:
 
 
 def render_ai_business_insights(data: Dict[str, pd.DataFrame]) -> None:
-    _render_styles()
     st.markdown('<div class="page-eyebrow">CommerceIQ · Decision Support</div>', unsafe_allow_html=True)
     st.markdown('<h1 class="page-title">AI Business Insights</h1>', unsafe_allow_html=True)
     st.markdown(
         '<div class="page-subtitle">Explore verified business metrics, historical patterns and carefully bounded recommendations.</div>',
         unsafe_allow_html=True,
     )
-    st.markdown(
-        """
-        <div class="ai-hero">
-          <strong>CommerceIQ Business Assistant</strong><br>
-          <span style="color:#64748B;font-size:13px">
-          Ask a business question in plain language. Answers are calculated locally from prepared project data;
-          optional AI context never supplies the reported numbers.
-          </span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
     try:
         api_key, model = groq_configuration()
         if api_key:
@@ -329,19 +293,18 @@ def render_ai_business_insights(data: Dict[str, pd.DataFrame]) -> None:
     st.markdown(f'<div class="ai-status">{escape(status)}</div>', unsafe_allow_html=True)
 
     snapshot = _get_snapshot(data)
-    _render_kpis(snapshot)
-    st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
-    st.markdown('<div class="section-title">Automated business insights</div>', unsafe_allow_html=True)
-    _insight_cards(build_dynamic_insights(snapshot))
-    st.caption(
-        "Historical observations, saved forecasts and model evaluation are labeled separately. "
-        "Recommendations are review priorities, not causal findings or guaranteed outcomes."
-    )
+    with st.expander("Business snapshot and automated insights"):
+        _render_kpis(snapshot)
+        st.markdown('<div class="section-title">Automated business insights</div>', unsafe_allow_html=True)
+        _insight_cards(build_dynamic_insights(snapshot))
+        st.caption(
+            "Historical observations, saved forecasts and model evaluation are labeled separately. "
+            "Recommendations are review priorities, not causal findings or guaranteed outcomes."
+        )
 
-    st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
-    heading, actions = st.columns([5, 1])
+    heading, actions = st.columns([3, 1], vertical_alignment="center")
     with heading:
-        st.markdown('<div class="section-title">Ask the business assistant</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">CommerceIQ Assistant</div>', unsafe_allow_html=True)
     with actions:
         if st.button("Clear chat", key="ai-clear-chat", use_container_width=True):
             st.session_state["ai_chat_history"] = []
@@ -351,7 +314,12 @@ def render_ai_business_insights(data: Dict[str, pd.DataFrame]) -> None:
         st.session_state["ai_chat_history"] = []
 
     if not st.session_state["ai_chat_history"]:
-        st.markdown("**Suggested questions**")
+        st.markdown(
+            '<div class="ai-hero"><strong>What would you like to explore?</strong>'
+            '<p>Ask about your business in plain language. CommerceIQ calculates metrics locally '
+            'and displays optional AI commentary separately.</p></div>',
+            unsafe_allow_html=True,
+        )
         for start in range(0, len(SUGGESTED_QUESTIONS), 3):
             columns = st.columns(3)
             for column, question in zip(columns, SUGGESTED_QUESTIONS[start : start + 3]):
@@ -365,9 +333,10 @@ def render_ai_business_insights(data: Dict[str, pd.DataFrame]) -> None:
                         st.rerun()
     else:
         for index, item in enumerate(st.session_state["ai_chat_history"]):
-            with st.chat_message(item["role"]):
+            avatar = ":material/person:" if item["role"] == "user" else ":material/auto_awesome:"
+            with st.chat_message(item["role"], avatar=avatar):
                 if item["role"] == "user":
-                    st.write(item["content"])
+                    st.text(item["content"])
                 elif item.get("answer") is not None:
                     _render_answer(
                         item["answer"],
@@ -410,7 +379,7 @@ def render_ai_business_insights(data: Dict[str, pd.DataFrame]) -> None:
         )
 
     prompt = st.chat_input(
-        "Ask about sales, customers, delivery, demand, sentiment or model performance",
+        "Ask CommerceIQ about your data…",
         max_chars=1000,
         key="ai-chat-input",
     )

@@ -11,7 +11,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import project_root
+from src.workspace import show_chart
+
+from src.data_loader import file_version, project_root
 from src.sentiment_engine import (
     MAX_REVIEW_CHARACTERS,
     MODEL_ID,
@@ -28,10 +30,10 @@ from src.sentiment_engine import (
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 SENTIMENT_ORDER = ["positive", "neutral", "negative"]
@@ -69,29 +71,42 @@ EXPLORER_COLUMNS = (
 )
 
 
-@st.cache_data(show_spinner="Loading original customer reviews...")
+REVIEW_FILES = (
+    "data/cleaned/order_reviews_cleaned.csv",
+    "data/processed/sentiment_summary.csv",
+    "data/processed/negative_review_keywords.csv",
+)
+
+
 def load_clean_reviews() -> pd.DataFrame:
+    return _read_reviews(file_version(project_root() / REVIEW_FILES[0]))
+
+
+@st.cache_data(show_spinner="Loading original customer reviews...", max_entries=1)
+def _read_reviews(version: tuple) -> pd.DataFrame:
     """Load cleaned review records, including rows without classifier output."""
-    path = project_root() / "data" / "cleaned" / "order_reviews_cleaned.csv"
+    path = Path(version[0])
     if not path.is_file():
-        raise FileNotFoundError(f"Cleaned review source was not found: {path}")
+        raise FileNotFoundError(f"Cleaned review source was not found: {path.name}")
     frame = pd.read_csv(path, low_memory=False)
     missing = REVIEW_COLUMNS.difference(frame.columns)
     if missing:
-        raise ValueError(f"{path} is missing columns: {', '.join(sorted(missing))}")
+        raise ValueError(f"{path.name} is missing columns: {', '.join(sorted(missing))}")
     return frame
 
 
-@st.cache_data(show_spinner=False)
 def load_sentiment_references() -> Tuple[pd.DataFrame, pd.DataFrame]:
+    return _read_references(tuple(file_version(project_root() / name) for name in REVIEW_FILES[1:]))
+
+
+@st.cache_data(show_spinner=False, max_entries=1)
+def _read_references(versions: tuple) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load persisted sentiment summary and negative keyword reference outputs."""
-    root = project_root() / "data" / "processed"
-    summary_path = root / "sentiment_summary.csv"
-    keywords_path = root / "negative_review_keywords.csv"
+    summary_path, keywords_path = (Path(entry[0]) for entry in versions)
     if not summary_path.is_file():
-        raise FileNotFoundError(f"Sentiment summary was not found: {summary_path}")
+        raise FileNotFoundError(f"Sentiment summary was not found: {summary_path.name}")
     if not keywords_path.is_file():
-        raise FileNotFoundError(f"Negative-review keyword output was not found: {keywords_path}")
+        raise FileNotFoundError(f"Negative-review keyword output was not found: {keywords_path.name}")
 
     summary = pd.read_csv(summary_path, low_memory=False)
     keywords = pd.read_csv(keywords_path, low_memory=False)
@@ -99,11 +114,11 @@ def load_sentiment_references() -> Tuple[pd.DataFrame, pd.DataFrame]:
     missing_keywords = {"Keyword", "Score"}.difference(keywords.columns)
     if missing_summary:
         raise ValueError(
-            f"{summary_path} is missing columns: {', '.join(sorted(missing_summary))}"
+            f"{summary_path.name} is missing columns: {', '.join(sorted(missing_summary))}"
         )
     if missing_keywords:
         raise ValueError(
-            f"{keywords_path} is missing columns: {', '.join(sorted(missing_keywords))}"
+            f"{keywords_path.name} is missing columns: {', '.join(sorted(missing_keywords))}"
         )
     summary["Review_Count"] = pd.to_numeric(summary["Review_Count"], errors="coerce")
     summary["Percentage"] = pd.to_numeric(summary["Percentage"], errors="coerce")
@@ -261,7 +276,7 @@ def filter_review_data(
 
     filtered_context = pairs.loc[mask].copy()
     selected_ids = filtered_context["review_id"].dropna().unique()
-    filtered_reviews = reviews.loc[reviews["review_id"].isin(selected_ids)].copy()
+    filtered_reviews = reviews.loc[reviews["review_id"].astype(object).isin(selected_ids)].copy()
     return filtered_reviews, filtered_context
 
 
@@ -425,7 +440,7 @@ def _render_sentiment_overview(reviews: pd.DataFrame) -> None:
                 showlegend=True,
                 legend_title_text="",
             )
-            st.plotly_chart(fig, width="stretch", key="sentiment_distribution_chart")
+            show_chart(fig, width="stretch", key="sentiment_distribution_chart")
     with right:
         st.markdown('<div class="section-title">Monthly sentiment trends</div>', unsafe_allow_html=True)
         if classified.empty:
@@ -463,7 +478,7 @@ def _render_sentiment_overview(reviews: pd.DataFrame) -> None:
                 xaxis_gridcolor=GRID,
                 legend_title_text="",
             )
-            st.plotly_chart(fig, width="stretch", key="sentiment_monthly_chart")
+            show_chart(fig, width="stretch", key="sentiment_monthly_chart")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -496,7 +511,7 @@ def _render_sentiment_overview(reviews: pd.DataFrame) -> None:
                 yaxis_gridcolor=GRID,
                 coloraxis_showscale=False,
             )
-            st.plotly_chart(fig, width="stretch", key="review_rating_distribution")
+            show_chart(fig, width="stretch", key="review_rating_distribution")
     with right:
         st.markdown('<div class="section-title">Sentiment by review score</div>', unsafe_allow_html=True)
         labeled = classified.dropna(subset=["review_score"])
@@ -528,7 +543,7 @@ def _render_sentiment_overview(reviews: pd.DataFrame) -> None:
                 xaxis_title="Saved sentiment",
                 yaxis_title="Review rating",
             )
-            st.plotly_chart(fig, width="stretch", key="rating_sentiment_heatmap")
+            show_chart(fig, width="stretch", key="rating_sentiment_heatmap")
     st.caption(
         "Sentiment percentages are calculated among distinct reviews with a saved sentiment output; "
         "rating-sentiment agreement compares the saved sentiment with the dataset's rating-derived label and is not model accuracy."
@@ -589,7 +604,7 @@ def _sentiment_share_chart(
         yaxis_gridcolor=GRID,
         legend_title_text="",
     )
-    st.plotly_chart(fig, width="stretch", key=chart_key)
+    show_chart(fig, width="stretch", key=chart_key)
 
 
 def negative_keyword_counts(
@@ -692,7 +707,7 @@ def _render_feedback_analysis(
                 xaxis_gridcolor=GRID,
                 yaxis_gridcolor=GRID,
             )
-            st.plotly_chart(fig, width="stretch", key="negative_keyword_chart")
+            show_chart(fig, width="stretch", key="negative_keyword_chart")
         st.caption(
             "Terms come from negative_review_keywords.csv. Counts are recomputed from filtered original review text, with each unique negative review counted once per term; saved scores are not frequencies."
         )
@@ -820,7 +835,7 @@ def _render_live_sentiment_result(
         showlegend=False,
         yaxis=dict(title="Uncalibrated model score", range=[0, 1.08], tickformat=".0%", gridcolor=GRID),
     )
-    st.plotly_chart(figure, width="stretch", key="live_sentiment_score_chart")
+    show_chart(figure, width="stretch", key="live_sentiment_score_chart")
     if result.was_truncated:
         st.warning(
             f"This review contained {result.token_count:,} tokens; inference used the first "
@@ -847,17 +862,17 @@ def _render_nlp_prediction() -> None:
     )
     with st.expander("Model setup and deployment requirements"):
         st.markdown(
-            "The notebook's `requirements.txt` does not currently declare the inference dependencies; "
-            "these versions were already installed in the validated environment. The model's configured "
+            "Install the pinned dependencies from `requirements.txt`. "
+            "The model's configured "
             "sentiment labels are checked every time its cached resources are loaded."
         )
         st.code(
-            "python -m pip install torch==2.16.0 transformers==5.27.1 sentencepiece==0.2.3",
+            "python -m pip install -r requirements.txt",
             language="powershell",
         )
         st.caption(
-            "After installation, allow network access for the first model download or pre-populate "
-            "the Hugging Face cache. Model weights stay in that cache, not in the project or Git."
+            "The deployment bundle supplies the offline model. For development, use a pre-populated "
+            "Hugging Face cache or allow the first download."
         )
 
     example_options = ["Choose an example..."] + list(LIVE_REVIEW_EXAMPLES)
@@ -1012,16 +1027,28 @@ def render_customer_sentiment(data: Dict[str, pd.DataFrame]) -> None:
         "from review counts. Sentiment percentages use classified reviews only; unavailable predictions are not treated as neutral."
     )
 
+    _render_tabs(filtered_reviews, filtered_context, negative_keywords)
+
+
+@st.fragment
+def _render_tabs(filtered_reviews, filtered_context, negative_keywords):
+    # Keep the widget value when its tab is not rendered.
+    if "sentiment_search" in st.session_state:
+        st.session_state["sentiment_search"] = st.session_state["sentiment_search"]
     overview_tab, feedback_tab, explorer_tab, nlp_tab = st.tabs(
-        ["Sentiment overview", "Customer feedback", "Review explorer", "Text prediction"]
+        ["Sentiment overview", "Customer feedback", "Review explorer", "Text prediction"],
+        key="customer_sentiment_tabs", on_change="rerun",
     )
-    with overview_tab:
-        _render_sentiment_overview(filtered_reviews)
-        _render_business_insights(filtered_reviews, filtered_context)
-    with feedback_tab:
-        _render_feedback_analysis(filtered_context, negative_keywords, filtered_reviews)
-        _render_business_insights(filtered_reviews, filtered_context)
-    with explorer_tab:
-        _render_explorer(filtered_reviews)
+    if overview_tab.open:
+        with overview_tab:
+            _render_sentiment_overview(filtered_reviews)
+            _render_business_insights(filtered_reviews, filtered_context)
+    if feedback_tab.open:
+        with feedback_tab:
+            _render_feedback_analysis(filtered_context, negative_keywords, filtered_reviews)
+            _render_business_insights(filtered_reviews, filtered_context)
+    if explorer_tab.open:
+        with explorer_tab:
+            _render_explorer(filtered_reviews)
     with nlp_tab:
         _render_nlp_prediction()

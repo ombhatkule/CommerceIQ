@@ -38,6 +38,9 @@ Thumbs.db
 # Local datasets, trained binaries and notebooks with unreviewed outputs
 /data/
 /models/
+/hub/
+*.safetensors
+pytorch_model*.bin
 *.joblib
 *.pkl
 *.ipynb

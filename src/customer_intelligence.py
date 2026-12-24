@@ -11,13 +11,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.workspace import show_chart
+
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 PALETTE = [BLUE, CYAN, GREEN, AMBER, RED, "#7C3AED", "#0F766E"]
@@ -132,13 +134,24 @@ def filter_customer_orders(
     rfm = data["customer_rfm"].copy()
     if filters.segment == UNCLASSIFIED:
         valid_rfm_ids = set(rfm["customer_unique_id"].dropna())
-        filtered = filtered.loc[~filtered["customer_unique_id"].isin(valid_rfm_ids)]
+        filtered = filtered.loc[~filtered["customer_unique_id"].astype(object).isin(valid_rfm_ids)]
         rfm = rfm.iloc[0:0].copy()
     elif filters.segment != ALL_SEGMENTS:
         rfm = rfm.loc[rfm["Customer_Segment"].astype(str).eq(filters.segment)]
-        filtered = filtered.loc[filtered["customer_unique_id"].isin(rfm["customer_unique_id"])]
-    rfm = rfm.loc[rfm["customer_unique_id"].isin(filtered["customer_unique_id"].dropna())]
+        filtered = filtered.loc[filtered["customer_unique_id"].astype(object).isin(rfm["customer_unique_id"])]
+    rfm = rfm.loc[rfm["customer_unique_id"].astype(object).isin(filtered["customer_unique_id"].dropna())]
     return filtered, rfm
+
+
+def _customer_totals(orders: pd.DataFrame, column: str) -> pd.Series:
+    """Use single rows directly. Preserve Series.sum rounding for repeat customers."""
+    ids = orders["customer_unique_id"]
+    repeat = ids.duplicated(keep=False)
+    singles = orders.loc[~repeat, ["customer_unique_id", column]].set_index("customer_unique_id")[column]
+    multiple = orders.loc[repeat].groupby("customer_unique_id")[column].agg(
+        lambda values: values.sum(min_count=1)
+    )
+    return pd.concat([singles, multiple])
 
 
 def build_customer_summary(
@@ -161,16 +174,15 @@ def build_customer_summary(
             ]
         )
     eligible = orders.dropna(subset=["customer_unique_id", "order_id"]).copy()
-    summary = (
-        eligible.groupby("customer_unique_id", as_index=False)
-        .agg(
-            period_orders=("order_id", "nunique"),
-            period_revenue=("total_sales", lambda values: values.sum(min_count=1)),
-            first_purchase=("order_purchase_timestamp", "min"),
-            last_purchase=("order_purchase_timestamp", "max"),
-            customer_state=("customer_state", "first"),
-        )
+    groups = eligible.groupby("customer_unique_id")
+    summary = groups.agg(
+        period_orders=("order_id", "nunique"),
+        first_purchase=("order_purchase_timestamp", "min"),
+        last_purchase=("order_purchase_timestamp", "max"),
+        customer_state=("customer_state", "first"),
     )
+    summary.insert(1, "period_revenue", _customer_totals(eligible, "total_sales"))
+    summary = summary.reset_index()
     rfm_columns = [
         "customer_unique_id",
         "Recency",
@@ -192,12 +204,12 @@ def segment_lifetime_spending(orders: pd.DataFrame) -> pd.DataFrame:
     """Apply the existing EDA's fixed lifetime payment-spending thresholds."""
     if orders.empty:
         return pd.DataFrame(columns=["customer_unique_id", "lifetime_payment_spending", "Spending_Segment"])
+    eligible = orders.dropna(subset=["customer_unique_id"])
     spending = (
-        orders.dropna(subset=["customer_unique_id"])
-        .groupby("customer_unique_id", as_index=False)
-        .agg(
-            lifetime_payment_spending=("payment_value", lambda values: values.sum(min_count=1))
-        )
+        _customer_totals(eligible, "payment_value")
+        .sort_index()
+        .rename("lifetime_payment_spending")
+        .reset_index()
     )
     values = spending["lifetime_payment_spending"]
     spending["Spending_Segment"] = np.select(
@@ -370,7 +382,7 @@ def _render_segmentation(summary: pd.DataFrame, saved_summary: pd.DataFrame) -> 
                 textinfo="percent",
                 hovertemplate="%{label}<br>%{value:,} customers (%{percent})<extra></extra>",
             )
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Selected-Period Revenue by Segment</div>', unsafe_allow_html=True)
         if table.empty:
@@ -391,7 +403,7 @@ def _render_segmentation(summary: pd.DataFrame, saved_summary: pd.DataFrame) -> 
                 "<br>Average customer revenue: R$ %{customdata[1]:,.2f}<extra></extra>"
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     st.markdown('<div class="section-title">Segment Comparison</div>', unsafe_allow_html=True)
     if table.empty:
         st.info("No segment comparison is available.")
@@ -444,7 +456,7 @@ def _render_rfm(summary: pd.DataFrame) -> None:
                 labels={"customers": "Customers", "Customer_Segment": "Saved RFM segment"},
                 color_discrete_sequence=[CYAN],
             )
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Revenue by RFM Segment</div>', unsafe_allow_html=True)
         if usable.empty:
@@ -464,7 +476,7 @@ def _render_rfm(summary: pd.DataFrame) -> None:
                 color_discrete_sequence=[BLUE],
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -483,7 +495,7 @@ def _render_rfm(summary: pd.DataFrame) -> None:
                 opacity=0.6,
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Frequency vs Monetary Value</div>', unsafe_allow_html=True)
         if usable.empty:
@@ -500,7 +512,7 @@ def _render_rfm(summary: pd.DataFrame) -> None:
                 opacity=0.6,
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     if usable.empty:
         return
     rfm_table = (
@@ -551,7 +563,7 @@ def _render_repeat(orders: pd.DataFrame) -> None:
                 color_discrete_sequence=[BLUE, CYAN],
             )
             fig.update_traces(textinfo="percent", hovertemplate="%{label}<br>%{value:,} customers (%{percent})<extra></extra>")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Purchase Frequency Distribution</div>', unsafe_allow_html=True)
         if frequency.empty:
@@ -565,7 +577,7 @@ def _render_repeat(orders: pd.DataFrame) -> None:
                 labels={"orders": "Distinct orders per customer", "customers": "Customers"},
                 color_discrete_sequence=[CYAN],
             )
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -580,7 +592,7 @@ def _render_repeat(orders: pd.DataFrame) -> None:
                 labels={"orders": "Distinct orders in selected period", "count": "Customers"},
                 color_discrete_sequence=[BLUE],
             )
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Time Between Purchases</div>', unsafe_allow_html=True)
         if pd.isna(mean_gap):
@@ -621,7 +633,7 @@ def _render_spending(spending: pd.DataFrame) -> None:
                 color_discrete_sequence=[CYAN, BLUE, AMBER],
             )
             fig.update_traces(textinfo="percent", hovertemplate="%{label}<br>%{value:,} customers (%{percent})<extra></extra>")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Payment Spending by Segment</div>', unsafe_allow_html=True)
         if table.empty:
@@ -641,7 +653,7 @@ def _render_spending(spending: pd.DataFrame) -> None:
                 "<br>Average spending: R$ %{customdata[1]:,.2f}<extra></extra>"
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     if not table.empty:
         st.dataframe(
             table.style.format(
@@ -668,7 +680,7 @@ def _render_spending(spending: pd.DataFrame) -> None:
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
             st.markdown('<div class="section-title">Lifetime Customer Spending Distribution</div>', unsafe_allow_html=True)
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
 
 
 def _render_retention(
@@ -692,7 +704,7 @@ def _render_retention(
                 color_discrete_sequence=[BLUE],
             )
             fig.add_vline(x=409, line_dash="dash", line_color=AMBER, annotation_text="Existing RFM boundary")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Monthly Active Customers</div>', unsafe_allow_html=True)
         activity = all_orders.dropna(
@@ -721,7 +733,7 @@ def _render_retention(
             )
             fig.update_traces(line=dict(color=CYAN, width=3))
             fig.update_xaxes(tickformat="%b %Y")
-            st.plotly_chart(_layout(fig), width="stretch")
+            show_chart(_layout(fig), width="stretch")
 
     recency_cutoff = 409
     high_value_cutoff = valid["Monetary"].quantile(0.90) if not valid.empty else np.nan
@@ -801,7 +813,7 @@ def _render_geography(orders: pd.DataFrame) -> None:
             labels={"customers": "Distinct customers", "customer_state": "State"},
             color_discrete_sequence=[CYAN],
         )
-        st.plotly_chart(_layout(fig), width="stretch")
+        show_chart(_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Product Revenue by State</div>', unsafe_allow_html=True)
         top = geo.sort_values("revenue").tail(10)
@@ -814,7 +826,7 @@ def _render_geography(orders: pd.DataFrame) -> None:
             color_discrete_sequence=[BLUE],
         )
         fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-        st.plotly_chart(_layout(fig), width="stretch")
+        show_chart(_layout(fig), width="stretch")
     st.markdown('<div class="section-title">State Customer Metrics</div>', unsafe_allow_html=True)
     st.dataframe(
         geo.style.format(
@@ -862,7 +874,7 @@ def _render_cohorts(
         hovertemplate="Cohort: %{y}<br>Months since first: %{x}<br>Retention: %{z:.1f}%<extra></extra>"
     )
     fig.update_layout(coloraxis_colorbar_ticksuffix="%")
-    st.plotly_chart(_layout(fig, max(340, min(650, 28 * len(pivot)))), width="stretch")
+    show_chart(_layout(fig, max(340, min(650, 28 * len(pivot)))), width="stretch")
 
 
 def _render_insights(
@@ -936,17 +948,15 @@ def render_customer_intelligence(data: Dict[str, pd.DataFrame]) -> None:
         filters.status,
     )
     population_orders, population_rfm = filter_customer_orders(data, full_scope)
-    period_orders, selected_rfm = filter_customer_orders(data, filters)
+    if filters == full_scope:
+        period_orders, selected_rfm = population_orders, population_rfm
+    else:
+        period_orders, selected_rfm = filter_customer_orders(data, filters)
     summary = build_customer_summary(period_orders, selected_rfm)
 
-    population_customers = set(population_orders["customer_unique_id"].dropna())
-    population_rfm = population_rfm.loc[
-        population_rfm["customer_unique_id"].isin(population_customers)
-    ].copy()
     rfm_lookup = population_rfm[
         ["customer_unique_id", "Recency", "Frequency", "Monetary", "Customer_Segment"]
     ]
-    rfm_customer_summary = build_customer_summary(population_orders, rfm_lookup)
     lifetime_spending = segment_lifetime_spending(population_orders).rename(
         columns={"lifetime_payment_spending": "spending"}
     )
@@ -973,36 +983,7 @@ def render_customer_intelligence(data: Dict[str, pd.DataFrame]) -> None:
         return
 
     _render_insights(summary, period_orders, spending_for_selected)
-    segment_tab, rfm_tab, repeat_tab, spending_tab, retention_tab, geo_tab, cohort_tab = st.tabs(
-        [
-            "Segmentation",
-            "RFM Analysis",
-            "Repeat Purchases",
-            "Spending",
-            "Retention",
-            "Geography",
-            "Cohorts",
-        ]
-    )
-    with segment_tab:
-        _render_segmentation(summary, data["customer_segment_summary"])
-    with rfm_tab:
-        _render_rfm(summary)
-    with repeat_tab:
-        _render_repeat(period_orders)
-    with spending_tab:
-        _render_spending(spending_for_selected)
-    with retention_tab:
-        _render_retention(
-            rfm_customer_summary,
-            population_orders,
-            filters.start_date,
-            filters.end_date,
-        )
-    with geo_tab:
-        _render_geography(period_orders)
-    with cohort_tab:
-        _render_cohorts(population_orders, filters)
+    _render_tabs(summary, data["customer_segment_summary"], period_orders, spending_for_selected, population_orders, rfm_lookup, filters)
 
     rfm_coverage = summary["Monetary"].notna().sum()
     st.caption(
@@ -1012,3 +993,45 @@ def render_customer_intelligence(data: Dict[str, pd.DataFrame]) -> None:
         "Product revenue comes from the order-level prepared master (one row per order); payment spending is "
         "aggregated separately from that same one-row-per-order source. No customer names are inferred."
     )
+
+
+@st.fragment
+def _render_tabs(summary, segment_summary, period_orders, spending_for_selected, population_orders, rfm_lookup, filters):
+    segment_tab, rfm_tab, repeat_tab, spending_tab, retention_tab, geo_tab, cohort_tab = st.tabs(
+        [
+            "Segmentation",
+            "RFM Analysis",
+            "Repeat Purchases",
+            "Spending",
+            "Retention",
+            "Geography",
+            "Cohorts",
+        ],
+        key="customer_intelligence_tabs", on_change="rerun",
+    )
+    if segment_tab.open:
+        with segment_tab:
+            _render_segmentation(summary, segment_summary)
+    if rfm_tab.open:
+        with rfm_tab:
+            _render_rfm(summary)
+    if repeat_tab.open:
+        with repeat_tab:
+            _render_repeat(period_orders)
+    if spending_tab.open:
+        with spending_tab:
+            _render_spending(spending_for_selected)
+    if retention_tab.open:
+        with retention_tab:
+            _render_retention(
+                build_customer_summary(population_orders, rfm_lookup),
+                population_orders,
+                filters.start_date,
+                filters.end_date,
+            )
+    if geo_tab.open:
+        with geo_tab:
+            _render_geography(period_orders)
+    if cohort_tab.open:
+        with cohort_tab:
+            _render_cohorts(population_orders, filters)

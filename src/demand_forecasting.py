@@ -11,13 +11,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.workspace import show_chart
+
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 PALETTE = [BLUE, CYAN, GREEN, AMBER, RED, "#7C3AED", "#0F766E"]
@@ -60,8 +62,9 @@ def validate_forecast_data(data: Dict[str, pd.DataFrame]) -> None:
         raise ValueError("Weekly category demand contains duplicate week/category rows.")
     if forecast["week_start"].isna().any() or forecast["week_start"].duplicated().any():
         raise ValueError("Saved forecast dates must be present and unique.")
-    if forecast["predicted_items_ordered"].dropna().empty:
-        raise ValueError("The saved future forecast contains no numeric predictions.")
+    predictions = forecast["predicted_items_ordered"]
+    if predictions.empty or not np.isfinite(predictions.to_numpy(dtype=float, na_value=np.nan)).all():
+        raise ValueError("Each saved forecast week requires a finite numeric prediction.")
     if metrics[["Dataset", "Model"]].isna().any(axis=None):
         raise ValueError("Saved forecast evaluation metrics are missing model/dataset labels.")
     if test[["week_start", "Actual", "Predicted"]].dropna().empty:
@@ -347,7 +350,7 @@ def _render_historical(
     )
     fig.update_layout(legend=dict(orientation="h", y=1.12, x=0))
     fig.update_yaxes(title="Items ordered")
-    st.plotly_chart(_plot_layout(fig, 390), width="stretch")
+    show_chart(_plot_layout(fig, 390), width="stretch")
     if selected_category == "All categories":
         monthly = _monthly_demand(weekly)
         if not monthly.empty:
@@ -363,7 +366,7 @@ def _render_historical(
             )
             fig.update_xaxes(tickformat="%b %Y")
             st.markdown('<div class="section-title">Monthly Demand</div>', unsafe_allow_html=True)
-            st.plotly_chart(_plot_layout(fig, 320), width="stretch")
+            show_chart(_plot_layout(fig, 320), width="stretch")
     else:
         st.caption("Monthly roll-up is available for the full selected category and included in the chart below.")
         monthly = _monthly_demand(weekly)
@@ -376,7 +379,7 @@ def _render_historical(
             color_discrete_sequence=[CYAN],
         )
         fig.update_xaxes(tickformat="%b %Y")
-        st.plotly_chart(_plot_layout(fig, 320), width="stretch")
+        show_chart(_plot_layout(fig, 320), width="stretch")
 
 
 def _render_category(weekly_category: pd.DataFrame) -> None:
@@ -411,7 +414,7 @@ def _render_category(weekly_category: pd.DataFrame) -> None:
         fig.update_traces(
             hovertemplate="%{y}<br>Observed items: %{x:,.0f}<br>Selected-period share: %{customdata[0]:.1f}%<extra></extra>"
         )
-        st.plotly_chart(_plot_layout(fig), width="stretch")
+        show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Category Demand Contribution</div>', unsafe_allow_html=True)
         fig = px.treemap(
@@ -426,7 +429,7 @@ def _render_category(weekly_category: pd.DataFrame) -> None:
             hovertemplate="%{label}<br>Observed items: %{value:,.0f}<br>Share: %{customdata[0]:.1f}%<extra></extra>"
         )
         fig.update_layout(coloraxis_showscale=False)
-        st.plotly_chart(_plot_layout(fig, 350), width="stretch")
+        show_chart(_plot_layout(fig, 350), width="stretch")
     monthly = weekly_category.copy()
     monthly["month"] = monthly["week_start"].dt.to_period("M").dt.to_timestamp()
     seasonality = (
@@ -450,7 +453,7 @@ def _render_category(weekly_category: pd.DataFrame) -> None:
             labels={"month_name": "Month of year", "average_weekly_demand": "Average weekly items"},
             color_discrete_sequence=[CYAN],
         )
-        st.plotly_chart(_plot_layout(fig, 310), width="stretch")
+        show_chart(_plot_layout(fig, 310), width="stretch")
 
     low = summary.sort_values("historical_demand").head(5)
     high = summary.head(5)
@@ -522,7 +525,7 @@ def _render_forecast(
     )
     fig.update_layout(legend=dict(orientation="h", y=1.12, x=0))
     fig.update_yaxes(title="Items ordered")
-    st.plotly_chart(_plot_layout(fig, 400), width="stretch")
+    show_chart(_plot_layout(fig, 400), width="stretch")
     if category != "All categories":
         st.info(
             "This chart uses aggregate historical demand so it can be compared consistently with the saved "
@@ -560,7 +563,7 @@ def _render_test_evaluation(
     )
     fig.update_layout(legend=dict(orientation="h", y=1.12, x=0))
     fig.update_yaxes(title="Items ordered")
-    st.plotly_chart(_plot_layout(fig), width="stretch")
+    show_chart(_plot_layout(fig), width="stretch")
 
     model_metrics = metrics.loc[metrics["Model"].astype(str).eq(SELECTED_MODEL)].copy()
     if not model_metrics.empty:
@@ -625,7 +628,7 @@ def _render_model_comparison(metrics: pd.DataFrame) -> None:
             labels={"MAE": "Validation MAE (items)"},
         )
         fig.update_layout(showlegend=False)
-        st.plotly_chart(_plot_layout(fig, 370), width="stretch")
+        show_chart(_plot_layout(fig, 370), width="stretch")
     else:
         st.info("No selected-model validation metric is present in the saved metrics CSV.")
 
@@ -733,22 +736,7 @@ def render_demand_forecasting(data: Dict[str, pd.DataFrame]) -> None:
         st.info("No historical demand matches the selected date/category filters. Adjust filters to view historical analysis.")
     _render_insights(aggregate_history, forecast, growth)
 
-    history_tab, forecast_tab, category_tab, performance_tab = st.tabs(
-        ["Historical Demand", "Demand Forecast", "Category Demand", "Model Performance"]
-    )
-    with history_tab:
-        _render_historical(weekly, filters.category)
-    with forecast_tab:
-        _render_forecast(aggregate_chart_history, forecast, filters.category)
-        _render_test_evaluation(test, metrics)
-    with category_tab:
-        _render_category(selected_rows)
-        st.info(
-            "The available forecast is aggregate-only. Category-specific future forecasts, category growth "
-            "predictions, and category confidence intervals are not available."
-        )
-    with performance_tab:
-        _render_model_comparison(metrics)
+    _render_tabs(weekly, filters, aggregate_chart_history, forecast, test, metrics, selected_rows)
 
     latest_history_date = data["demand_forecast_test_results"]["week_start"].max()
     if pd.notna(latest_history_date):
@@ -763,3 +751,28 @@ def render_demand_forecasting(data: Dict[str, pd.DataFrame]) -> None:
             f"Saved full-history demand through cutoff: {_currencyless(trailing_total)}. "
             "Forecast intervals are unavailable; all demand signals are based on historical Olist data."
         )
+
+
+@st.fragment
+def _render_tabs(weekly, filters, aggregate_chart_history, forecast, test, metrics, selected_rows):
+    history_tab, forecast_tab, category_tab, performance_tab = st.tabs(
+        ["Historical Demand", "Demand Forecast", "Category Demand", "Model Performance"],
+        key="demand_forecasting_tabs", on_change="rerun",
+    )
+    if history_tab.open:
+        with history_tab:
+            _render_historical(weekly, filters.category)
+    if forecast_tab.open:
+        with forecast_tab:
+            _render_forecast(aggregate_chart_history, forecast, filters.category)
+            _render_test_evaluation(test, metrics)
+    if category_tab.open:
+        with category_tab:
+            _render_category(selected_rows)
+            st.info(
+                "The available forecast is aggregate-only. Category-specific future forecasts, category growth "
+                "predictions, and category confidence intervals are not available."
+            )
+    if performance_tab.open:
+        with performance_tab:
+            _render_model_comparison(metrics)

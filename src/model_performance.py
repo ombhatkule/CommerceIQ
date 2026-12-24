@@ -9,9 +9,10 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
 
-from src.data_loader import project_root
+from src.workspace import show_chart
+
+from src.data_loader import file_version, project_root
 from src.delivery_risk_prediction import (
     EVALUATION_METRICS,
     FEATURE_COLUMNS,
@@ -24,10 +25,10 @@ from src.demand_forecasting import VALIDATION_BENCHMARK, SELECTED_MODEL
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 SENTIMENT_COLORS = {"positive": GREEN, "neutral": AMBER, "negative": RED}
@@ -158,12 +159,11 @@ MODEL_INVENTORY = [
     {
         "name": "ARIMA(2,1,1)",
         "objective": "Forecast aggregate weekly product-item demand.",
-        "algorithm": "ARIMA time-series model selected from the saved validation comparison.",
+        "algorithm": "ARIMA time-series model selected in notebook 13 using the saved validation comparison.",
         "artifacts": [
             "data/processed/12_week_demand_forecast.csv",
             "data/processed/demand_forecast_metrics.csv",
             "data/processed/demand_forecast_test_results.csv",
-            "13_weekly_category_demand_dataset.ipynb",
         ],
         "status": "Selected model's saved validation/test metrics, test predictions, and future forecast available.",
         "limitation": "Fitted model object and forecast confidence intervals are not persisted; future forecast is aggregate only.",
@@ -171,14 +171,14 @@ MODEL_INVENTORY = [
     {
         "name": "Multilingual sentiment analysis",
         "objective": "Summarize historical review sentiment and associated confidence scores.",
-        "algorithm": "Saved sentiment classifications; no reusable inference pipeline found.",
+        "algorithm": "Saved review classifications and multilingual XLM-RoBERTa for live text prediction.",
         "artifacts": [
             "data/processed/customer_sentiment_analysis.csv",
             "data/processed/sentiment_summary.csv",
             "data/processed/negative_review_keywords.csv",
         ],
-        "status": "Historical labels and scores available; interactive NLP inference unavailable.",
-        "limitation": "No independent labeled accuracy report or saved multilingual model artifact.",
+        "status": "Historical labels and scores are available. Text prediction loads pretrained weights on demand.",
+        "limitation": "No independent labeled accuracy evaluation is available for this review population.",
     },
     {
         "name": "RFM customer segmentation",
@@ -194,9 +194,18 @@ MODEL_INVENTORY = [
 ]
 
 
-@st.cache_data(show_spinner="Calculating validation-only delivery curves...")
-def load_validation_curves() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_validation_curves():
+    root = project_root()
+    paths = [root / "models" / filename for filename in DELIVERY_MODEL_FILES.values()]
+    paths.extend(root / "data" / "processed" / name for name in ("X_validation.joblib", "y_validation.joblib"))
+    return _validation_curves(tuple(file_version(path) for path in paths))
+
+
+@st.cache_data(show_spinner="Calculating validation-only delivery curves...", max_entries=1)
+def _validation_curves(versions: tuple) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Derive ROC/PR curves from the saved validation cohort and fixed pipelines."""
+    from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
+
     root = project_root() / "data" / "processed"
     x_path, y_path = root / "X_validation.joblib", root / "y_validation.joblib"
     if not x_path.is_file() or not y_path.is_file():
@@ -357,7 +366,7 @@ def _render_delivery_evaluation() -> None:
             annotation_text="Final-test prevalence",
         )
         _layout(fig, 360)
-        st.plotly_chart(fig, width="stretch", key="eval_delivery_ap")
+        show_chart(fig, width="stretch", key="eval_delivery_ap")
     with right:
         fig = px.bar(
             metrics,
@@ -369,7 +378,7 @@ def _render_delivery_evaluation() -> None:
         )
         fig.add_hline(y=0.5, line_dash="dot", line_color=MUTED, annotation_text="Random ranking (0.50)")
         _layout(fig, 360)
-        st.plotly_chart(fig, width="stretch", key="eval_delivery_roc_auc")
+        show_chart(fig, width="stretch", key="eval_delivery_roc_auc")
     st.caption(
         "The report provides Average Precision (AP), not trapezoidal PR-AUC; AP is shown by its documented name. "
         "Horizontal AP references are partition prevalence, the no-skill PR baseline."
@@ -396,7 +405,7 @@ def _render_delivery_evaluation() -> None:
         hovertemplate="%{x}<br>%{data.name}: %{y:,} orders (%{customdata[0]:.2%})<extra></extra>"
     )
     _layout(fig, 320)
-    st.plotly_chart(fig, width="stretch", key="eval_delivery_imbalance")
+    show_chart(fig, width="stretch", key="eval_delivery_imbalance")
     st.caption(
         "Training prevalence 2.60%, validation 7.03%, final test 2.76%. Class weighting addresses training imbalance but does not ensure calibration or useful precision."
     )
@@ -425,8 +434,8 @@ def _render_delivery_evaluation() -> None:
             paper_bgcolor="white",
             plot_bgcolor="white",
         )
-        matrix_columns[index].plotly_chart(
-            fig,
+        show_chart(
+            fig, target=matrix_columns[index],
             width="stretch",
             key=f"eval_delivery_confusion_{index}",
         )
@@ -466,9 +475,9 @@ def _render_delivery_evaluation() -> None:
         _layout(pr_fig)
         curve_left, curve_right = st.columns(2, gap="medium")
         with curve_left:
-            st.plotly_chart(roc_fig, width="stretch", key="eval_delivery_validation_roc_curve")
+            show_chart(roc_fig, width="stretch", key="eval_delivery_validation_roc_curve")
         with curve_right:
-            st.plotly_chart(pr_fig, width="stretch", key="eval_delivery_validation_pr_curve")
+            show_chart(pr_fig, width="stretch", key="eval_delivery_validation_pr_curve")
         st.dataframe(
             diagnostics.style.format({"Validation AP": "{:.6f}", "Validation ROC-AUC": "{:.6f}"}),
             width="stretch",
@@ -535,7 +544,7 @@ def _render_delivery_evaluation() -> None:
     )
     fig.update_yaxes(tickformat=".0%")
     _layout(fig, 390)
-    st.plotly_chart(fig, width="stretch", key="eval_delivery_capacity")
+    show_chart(fig, width="stretch", key="eval_delivery_capacity")
     st.dataframe(
         capacity.style.format(
             {
@@ -661,7 +670,7 @@ def _render_demand_evaluation(data: Dict[str, pd.DataFrame]) -> None:
         yaxis_gridcolor=GRID,
         showlegend=False,
     )
-    st.plotly_chart(fig, width="stretch", key="eval_demand_comparison")
+    show_chart(fig, width="stretch", key="eval_demand_comparison")
 
     st.markdown('<div class="section-title">Persisted held-out test actuals vs predictions</div>', unsafe_allow_html=True)
     st.caption(
@@ -688,7 +697,7 @@ def _render_demand_evaluation(data: Dict[str, pd.DataFrame]) -> None:
     )
     actual_fig.update_layout(yaxis_title="Weekly items ordered", xaxis_title="Test week")
     _layout(actual_fig, 360)
-    st.plotly_chart(actual_fig, width="stretch", key="eval_demand_actual_predicted")
+    show_chart(actual_fig, width="stretch", key="eval_demand_actual_predicted")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -703,7 +712,7 @@ def _render_demand_evaluation(data: Dict[str, pd.DataFrame]) -> None:
         )
         residual_fig.add_hline(y=0, line_dash="dot", line_color=MUTED)
         _layout(residual_fig, 320)
-        st.plotly_chart(residual_fig, width="stretch", key="eval_demand_residual_timeline")
+        show_chart(residual_fig, width="stretch", key="eval_demand_residual_timeline")
     with right:
         st.markdown('<div class="section-title">Test residual distribution</div>', unsafe_allow_html=True)
         residual_hist = px.histogram(
@@ -714,7 +723,7 @@ def _render_demand_evaluation(data: Dict[str, pd.DataFrame]) -> None:
             labels={"residual": "Residual (items)", "count": "Weeks"},
         )
         _layout(residual_hist, 320)
-        st.plotly_chart(residual_hist, width="stretch", key="eval_demand_residual_histogram")
+        show_chart(residual_hist, width="stretch", key="eval_demand_residual_histogram")
     residual_kpis = st.columns(3, gap="medium")
     residual_kpis[0].metric("Computed test MAE", f"{computed['MAE']:.2f} items", "Diagnostic from saved 13-point test predictions")
     residual_kpis[1].metric("Computed test RMSE", f"{computed['RMSE']:.2f} items", "Diagnostic from saved 13-point test predictions")
@@ -732,7 +741,7 @@ def _render_demand_evaluation(data: Dict[str, pd.DataFrame]) -> None:
             labels={"week_start": "Forecast week", "predicted_items_ordered": "Forecast item demand"},
         )
         _layout(fig, 310)
-        st.plotly_chart(fig, width="stretch", key="eval_demand_future_forecast")
+        show_chart(fig, width="stretch", key="eval_demand_future_forecast")
         st.caption("Future forecast points are saved outputs, not observed outcomes; no confidence intervals are available.")
 
 
@@ -808,7 +817,7 @@ def _render_sentiment_evaluation(data: Dict[str, pd.DataFrame]) -> None:
                 hovertemplate="%{label}<br>Unique reviews: %{value:,}<br>Share: %{percent}<extra></extra>",
             )
             _layout(fig, 330)
-            st.plotly_chart(fig, width="stretch", key="eval_sentiment_distribution")
+            show_chart(fig, width="stretch", key="eval_sentiment_distribution")
         with right:
             labeled = reviews.loc[
                 reviews["sentiment"].isin(SENTIMENT_COLORS)
@@ -839,7 +848,7 @@ def _render_sentiment_evaluation(data: Dict[str, pd.DataFrame]) -> None:
                 xaxis_title="Saved sentiment",
                 yaxis_title="Review rating",
             )
-            st.plotly_chart(fig, width="stretch", key="eval_sentiment_rating_heatmap")
+            show_chart(fig, width="stretch", key="eval_sentiment_rating_heatmap")
     else:
         st.info("No saved classified reviews are available.")
     st.metric(
@@ -848,7 +857,7 @@ def _render_sentiment_evaluation(data: Dict[str, pd.DataFrame]) -> None:
         help="Dataset agreement with its rating-derived category; not independently measured classification accuracy.",
     )
     st.caption(
-        f"Saved confidence values exist for {confidence_coverage:,} unique reviews. No multilingual inference model or independent labeled accuracy evaluation was found."
+        f"Saved confidence values exist for {confidence_coverage:,} unique reviews. Live inference uses a separate pretrained model. Independent accuracy on these reviews has not been established."
     )
 
 
@@ -889,7 +898,7 @@ def _render_rfm_evaluation(data: Dict[str, pd.DataFrame]) -> None:
         labels={"Customer_Segment": "Saved RFM segment"},
     )
     _layout(fig, 350)
-    st.plotly_chart(fig, width="stretch", key="eval_rfm_distribution")
+    show_chart(fig, width="stretch", key="eval_rfm_distribution")
     profiles = summary.copy()
     available = [
         name
@@ -943,7 +952,7 @@ def _render_rfm_evaluation(data: Dict[str, pd.DataFrame]) -> None:
             labels={metric: title, "Customer_Segment": "Saved RFM segment"},
         )
         _layout(chart, 350)
-        column.plotly_chart(chart, width="stretch", key=f"eval_rfm_{metric}")
+        show_chart(chart, target=column, width="stretch", key=f"eval_rfm_{metric}")
     st.info(
         "RFM segments are rule-based analytical groupings, not fitted clusters or supervised predictions. "
         "No clustering scores, supervised accuracy, or model-validation metrics are claimed."
@@ -983,7 +992,7 @@ def _render_governance() -> None:
         ),
         (
             "Sentiment and RFM",
-            "Sentiment labels and scores are historical; no multilingual inference artifact or independent classification-accuracy evaluation is present. "
+            "Historical sentiment scores do not establish independent classification accuracy for live predictions. "
             "RFM is rule-based and has no supervised or clustering score.",
         ),
         (
@@ -1008,6 +1017,9 @@ def render_model_performance(data: Dict[str, pd.DataFrame]) -> None:
     st.caption(
         "Evaluation results belong to different tasks and are shown in separate sections. No model is retrained, tuned, or selected from final-test results here."
     )
+    # Keep the widget value when its tab is not rendered.
+    if "evaluation_demand_metric" in st.session_state:
+        st.session_state["evaluation_demand_metric"] = st.session_state["evaluation_demand_metric"]
     inventory_tab, delivery_tab, demand_tab, sentiment_tab, rfm_tab, governance_tab = st.tabs(
         [
             "Model inventory",
@@ -1016,17 +1028,24 @@ def render_model_performance(data: Dict[str, pd.DataFrame]) -> None:
             "Sentiment",
             "RFM segmentation",
             "Governance",
-        ]
+        ],
+        key="model_performance_tabs", on_change="rerun",
     )
-    with inventory_tab:
-        _render_inventory()
-    with delivery_tab:
-        _render_delivery_evaluation()
-    with demand_tab:
-        _render_demand_evaluation(data)
-    with sentiment_tab:
-        _render_sentiment_evaluation(data)
-    with rfm_tab:
-        _render_rfm_evaluation(data)
-    with governance_tab:
-        _render_governance()
+    if inventory_tab.open:
+        with inventory_tab:
+            _render_inventory()
+    if delivery_tab.open:
+        with delivery_tab:
+            _render_delivery_evaluation()
+    if demand_tab.open:
+        with demand_tab:
+            _render_demand_evaluation(data)
+    if sentiment_tab.open:
+        with sentiment_tab:
+            _render_sentiment_evaluation(data)
+    if rfm_tab.open:
+        with rfm_tab:
+            _render_rfm_evaluation(data)
+    if governance_tab.open:
+        with governance_tab:
+            _render_governance()

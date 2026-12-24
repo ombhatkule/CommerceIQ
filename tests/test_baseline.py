@@ -71,7 +71,7 @@ class OfflineLogic(unittest.TestCase):
 class LocalSnapshot(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = load_dashboard_data.__wrapped__()
+        cls.data = load_dashboard_data()
 
     def test_orders(self):
         orders = self.data["orders"]

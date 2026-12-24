@@ -1,5 +1,6 @@
 """Cached access to CommerceIQ's prepared dashboard datasets."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Dict
 
@@ -83,69 +84,76 @@ def project_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
-@st.cache_data(show_spinner="Loading prepared CommerceIQ data...")
+DATE_COLUMNS = {
+    "orders": "order_purchase_timestamp",
+    "product_sales": "order_purchase_timestamp",
+    "weekly_category_demand": "week_start",
+    "demand_forecast": "week_start",
+    "demand_forecast_test_results": "week_start",
+}
+NUMERIC_COLUMNS = {
+    "orders": ("total_sales", "payment_value"),
+    "product_sales": ("price", "freight_value"),
+    "payments": ("payment_sequential", "payment_installments", "payment_value"),
+    "customer_rfm": ("Recency", "Frequency", "Monetary"),
+    "weekly_category_demand": ("items_ordered",),
+    "demand_forecast": ("predicted_items_ordered",),
+    "demand_forecast_metrics": ("MAE", "RMSE", "MAPE"),
+    "demand_forecast_test_results": ("Actual", "Predicted"),
+}
+
+
+def file_version(path: Path):
+    """Include missing files so removal and restoration also invalidate derived caches."""
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return str(path), None, None
+    return str(path), info.st_mtime_ns, info.st_size
+
+
+@st.cache_data(show_spinner=False, max_entries=len(DATA_FILES))
+def _read_frame(name: str, version: tuple) -> pd.DataFrame:
+    path = Path(version[0])
+    if not path.is_file():
+        raise FileNotFoundError(f"Required {name} dataset was not found: {path.name}")
+    if name == "demand_forecast_test_results":
+        frame = pd.read_csv(path, index_col=0, low_memory=False).reset_index()
+        frame = frame.rename(columns={frame.columns[0]: "week_start"})
+    else:
+        frame = pd.read_csv(path, low_memory=False)
+    missing_columns = REQUIRED_COLUMNS[name].difference(frame.columns)
+    if missing_columns:
+        missing = ", ".join(sorted(missing_columns))
+        raise ValueError(f"{path.name} is missing required columns: {missing}")
+    if name in DATE_COLUMNS:
+        column = DATE_COLUMNS[name]
+        frame[column] = pd.to_datetime(frame[column], errors="coerce")
+    for column in NUMERIC_COLUMNS.get(name, ()):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    return frame
+
+
+class DashboardData(Mapping[str, pd.DataFrame]):
+    """One run's view. Read a private copy only when a page requests that table."""
+
+    def __init__(self):
+        self._frames = {}
+        self.root = project_root()
+
+    def __iter__(self):
+        return iter(DATA_FILES)
+
+    def __len__(self):
+        return len(DATA_FILES)
+
+    def __getitem__(self, name):
+        if name not in self._frames:
+            version = file_version(self.root / DATA_FILES[name])
+            self._frames[name] = _read_frame(name, version)
+        return self._frames[name]
+
+
 def load_dashboard_data() -> Dict[str, pd.DataFrame]:
-    """Read, validate, and normalize the dashboard CSV sources."""
-    root = project_root()
-    frames: Dict[str, pd.DataFrame] = {}
-
-    for name, relative_path in DATA_FILES.items():
-        path = root / relative_path
-        if not path.is_file():
-            raise FileNotFoundError(f"Required {name} dataset was not found: {path}")
-
-        if name == "demand_forecast_test_results":
-            frame = pd.read_csv(path, index_col=0, low_memory=False).reset_index()
-            frame = frame.rename(columns={frame.columns[0]: "week_start"})
-        else:
-            frame = pd.read_csv(path, low_memory=False)
-        missing_columns = REQUIRED_COLUMNS[name].difference(frame.columns)
-        if missing_columns:
-            missing = ", ".join(sorted(missing_columns))
-            raise ValueError(f"{path} is missing required columns: {missing}")
-        frames[name] = frame
-
-    orders = frames["orders"]
-    orders["order_purchase_timestamp"] = pd.to_datetime(
-        orders["order_purchase_timestamp"], errors="coerce"
-    )
-    for column in ("total_sales", "payment_value"):
-        orders[column] = pd.to_numeric(orders[column], errors="coerce")
-
-    products = frames["product_sales"]
-    products["order_purchase_timestamp"] = pd.to_datetime(
-        products["order_purchase_timestamp"], errors="coerce"
-    )
-    for column in ("price", "freight_value"):
-        products[column] = pd.to_numeric(products[column], errors="coerce")
-
-    payments = frames["payments"]
-    for column in ("payment_sequential", "payment_installments", "payment_value"):
-        payments[column] = pd.to_numeric(payments[column], errors="coerce")
-
-    rfm = frames["customer_rfm"]
-    for column in ("Recency", "Frequency", "Monetary"):
-        rfm[column] = pd.to_numeric(rfm[column], errors="coerce")
-
-    weekly = frames["weekly_category_demand"]
-    weekly["week_start"] = pd.to_datetime(weekly["week_start"], errors="coerce")
-    weekly["items_ordered"] = pd.to_numeric(weekly["items_ordered"], errors="coerce")
-
-    forecast = frames["demand_forecast"]
-    forecast["week_start"] = pd.to_datetime(forecast["week_start"], errors="coerce")
-    forecast["predicted_items_ordered"] = pd.to_numeric(
-        forecast["predicted_items_ordered"], errors="coerce"
-    )
-
-    metrics = frames["demand_forecast_metrics"]
-    for column in ("MAE", "RMSE", "MAPE"):
-        metrics[column] = pd.to_numeric(metrics[column], errors="coerce")
-
-    test_results = frames["demand_forecast_test_results"]
-    test_results["week_start"] = pd.to_datetime(
-        test_results["week_start"], errors="coerce"
-    )
-    for column in ("Actual", "Predicted"):
-        test_results[column] = pd.to_numeric(test_results[column], errors="coerce")
-
-    return frames
+    """Materialize every table for offline validation and export."""
+    return dict(DashboardData())

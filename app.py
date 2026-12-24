@@ -8,15 +8,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import load_dashboard_data
+from src.workspace import add_styles, render_sidebar, show_chart
+
+from src.data_loader import DashboardData
 
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 CHART_COLORS = [BLUE, CYAN, GREEN, AMBER, RED, "#7C3AED", "#0F766E"]
@@ -24,121 +26,10 @@ CHART_COLORS = [BLUE, CYAN, GREEN, AMBER, RED, "#7C3AED", "#0F766E"]
 
 st.set_page_config(
     page_title="CommerceIQ | Business Intelligence",
-    page_icon="C",
+    page_icon=":material/monitoring:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
-
-
-def add_styles() -> None:
-    st.markdown(
-        """
-        <style>
-        html, body, [class*="css"] { font-family: 'Inter', 'Segoe UI', sans-serif; }
-        .stApp { background: #F4F7FB; color: #172033; }
-        [data-testid="stHeader"] { background: rgba(244,247,251,.92); }
-        [data-testid="stSidebar"] {
-            background: #101D35;
-            border-right: 1px solid rgba(255,255,255,.08);
-        }
-        [data-testid="stSidebar"] * { color: #E8EEF8; }
-        [data-testid="stSidebar"] [data-baseweb="select"] > div,
-        [data-testid="stSidebar"] [data-baseweb="input"] > div {
-            background: #1B2A45; border-color: #34445E;
-        }
-        [data-testid="stSidebar"] [data-testid="stDateInput"] input {
-            background: #1B2A45; color: #F8FAFC;
-        }
-        .brand-mark {
-            display:flex; align-items:center; gap:11px; margin: 8px 0 4px;
-        }
-        .brand-icon {
-            width:38px; height:38px; display:flex; align-items:center;
-            justify-content:center; border-radius:11px; background:#2563EB;
-            color:#fff; font-weight:700; font-size:19px;
-        }
-        .brand-name { font-size:19px; font-weight:700; color:#fff; letter-spacing:.2px; }
-        .brand-subtitle { font-size:11px; color:#A9B7CC; line-height:1.45; }
-        .nav-active {
-            margin:18px 0 6px; padding:10px 12px; border-radius:9px;
-            background:rgba(37,99,235,.22); border:1px solid rgba(96,165,250,.35);
-            color:#fff; font-size:13px; font-weight:600;
-        }
-        .nav-label { color:#91A2BA; font-size:10px; text-transform:uppercase;
-            letter-spacing:1.1px; margin:24px 0 8px; }
-        .sidebar-footer { color:#91A2BA; font-size:11px; padding-top:18px;
-            border-top:1px solid rgba(255,255,255,.12); margin-top:24px; }
-        .page-eyebrow { color:#2563EB; font-size:11px; font-weight:700;
-            letter-spacing:1.2px; text-transform:uppercase; margin-bottom:5px; }
-        .page-title { color:#101D35; font-size:30px; font-weight:700;
-            letter-spacing:-.7px; margin:0; }
-        .page-subtitle { color:#64748B; font-size:14px; margin:4px 0 18px; }
-        .section-title { color:#172033; font-size:16px; font-weight:700;
-            margin:6px 0 10px; }
-        .section-note { color:#64748B; font-size:12px; margin:-5px 0 10px; }
-        .kpi-card {
-            background:#fff; border:1px solid #E5EAF1; border-radius:12px;
-            padding:16px 17px; min-height:112px; box-shadow:0 2px 6px rgba(16,29,53,.035);
-        }
-        .kpi-label { font-size:12px; color:#64748B; font-weight:500; margin-bottom:9px; }
-        .kpi-value { font-size:24px; color:#101D35; font-weight:700;
-            letter-spacing:-.5px; line-height:1.1; }
-        .kpi-caption { font-size:11px; color:#94A3B8; margin-top:8px; }
-        .insight-card {
-            height:100%; min-height:81px; border:1px solid #E5EAF1; background:#fff;
-            border-radius:10px; padding:13px 15px;
-        }
-        .insight-label { font-size:11px; color:#64748B; margin-bottom:5px; }
-        .insight-value { color:#172033; font-size:14px; font-weight:600; }
-        [data-testid="stMetric"] {
-            background:#fff; border:1px solid #E5EAF1; border-radius:12px;
-            padding:14px 16px;
-        }
-        div[data-testid="stPlotlyChart"] { background:#fff; border:1px solid #E5EAF1;
-            border-radius:12px; padding:6px 8px 0; }
-        @media (max-width: 760px) {
-            .page-title { font-size:25px; }
-            .kpi-card { min-height:100px; padding:13px; }
-            .kpi-value { font-size:20px; }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def render_sidebar() -> str:
-    with st.sidebar:
-        st.markdown(
-            """
-            <div class="brand-mark">
-              <div class="brand-icon">C</div>
-              <div>
-                <div class="brand-name">CommerceIQ</div>
-                <div class="brand-subtitle">AI-Powered Predictive<br>Business Intelligence</div>
-              </div>
-            </div>
-            <div class="nav-label">Workspace</div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        selected_page = st.radio(
-            "Application navigation",
-            [
-                "Executive Overview",
-                "Sales Analytics",
-                "Customer Intelligence",
-                "Demand Forecasting",
-                "Delivery Risk Prediction",
-                "Customer Sentiment Analysis",
-                "Model Performance & Evaluation",
-                "AI Business Insights",
-            ],
-            key="workspace_page",
-            label_visibility="collapsed",
-        )
-    return selected_page
 
 
 def render_overview_sidebar(
@@ -225,15 +116,15 @@ def filter_data(
 
     product_sales = data["product_sales"]
     filtered_products = product_sales.loc[
-        product_sales["order_id"].isin(selected_order_ids)
+        product_sales["order_id"].astype(object).isin(selected_order_ids)
     ].copy()
     segments = data["customer_segments"]
     filtered_segments = segments.loc[
-        segments["customer_unique_id"].isin(selected_customer_ids)
+        segments["customer_unique_id"].astype(object).isin(selected_customer_ids)
     ].copy()
     sentiment = data["customer_sentiment"]
     filtered_sentiment = sentiment.loc[
-        sentiment["order_id"].isin(selected_order_ids)
+        sentiment["order_id"].astype(object).isin(selected_order_ids)
     ].copy()
     return filtered_orders, filtered_products, filtered_segments, filtered_sentiment
 
@@ -370,10 +261,10 @@ def render_charts(
                 markers=True,
                 labels={"month": "Purchase month", "total_sales": "Product sales (R$)"},
             )
-            fig.update_traces(line=dict(color=BLUE, width=3), marker=dict(size=6, color=CYAN))
+            fig.update_traces(line=dict(color=BLUE, width=3), marker=dict(size=6, color=BLUE), fill="tozeroy", fillcolor="rgba(37,99,235,.075)")
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
             fig.update_xaxes(tickformat="%b %Y")
-            st.plotly_chart(chart_layout(fig, 340), width="stretch")
+            show_chart(chart_layout(fig, 340), width="stretch")
     with right:
         st.markdown('<div class="section-title">Order Status Distribution</div>', unsafe_allow_html=True)
         st.markdown(
@@ -395,8 +286,8 @@ def render_charts(
                 textposition="inside",
                 hovertemplate="%{label}<br>%{value:,} orders (%{percent})<extra></extra>",
             )
-            fig.update_layout(showlegend=True, legend_title_text="")
-            st.plotly_chart(chart_layout(fig, 340), width="stretch")
+            fig.update_layout(showlegend=True, legend_title_text="", uniformtext_minsize=11, uniformtext_mode="hide")
+            show_chart(chart_layout(fig, 340), width="stretch")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -417,9 +308,9 @@ def render_charts(
                 text_auto=",.0f",
                 color_discrete_sequence=[BLUE],
             )
-            fig.update_traces(textposition="outside", cliponaxis=False)
+            fig.update_traces(textposition="auto", cliponaxis=False)
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(chart_layout(fig, 360), width="stretch")
+            show_chart(chart_layout(fig, 360).update_layout(margin_r=62), width="stretch")
     with right:
         st.markdown('<div class="section-title">Top 10 Product Categories</div>', unsafe_allow_html=True)
         st.markdown(
@@ -438,9 +329,9 @@ def render_charts(
                 text_auto=",.0f",
                 color_discrete_sequence=[CYAN],
             )
-            fig.update_traces(textposition="outside", cliponaxis=False)
+            fig.update_traces(textposition="auto", cliponaxis=False)
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(chart_layout(fig, 360), width="stretch")
+            show_chart(chart_layout(fig, 360).update_layout(margin_r=62), width="stretch")
 
     return monthly, states, statuses
 
@@ -559,7 +450,7 @@ def render_customer_context(
                     color_discrete_sequence=CHART_COLORS,
                 )
                 fig.update_traces(textinfo="percent", hovertemplate="%{label}<br>%{value:,} customers (%{percent})<extra></extra>")
-                st.plotly_chart(chart_layout(fig, 300), width="stretch")
+                show_chart(chart_layout(fig, 300), width="stretch")
         with right:
             st.markdown('<div class="section-title">Review Sentiment</div>', unsafe_allow_html=True)
             sentiment_counts = (
@@ -578,7 +469,7 @@ def render_customer_context(
                     color_discrete_map={"positive": GREEN, "neutral": CYAN, "negative": RED},
                 )
                 fig.update_traces(textinfo="percent", hovertemplate="%{label}<br>%{value:,} reviews (%{percent})<extra></extra>")
-                st.plotly_chart(chart_layout(fig, 300), width="stretch")
+                show_chart(chart_layout(fig, 300), width="stretch")
         st.caption(
             "Supporting summaries are restricted to the selected customers/orders where source identifiers allow; "
             "they are historical records, not live feedback."
@@ -587,18 +478,14 @@ def render_customer_context(
 
 def main() -> None:
     add_styles()
+    selected_page = render_sidebar()
     try:
-        data = load_dashboard_data()
-    except (FileNotFoundError, ValueError, OSError, pd.errors.ParserError) as exc:
+        render_page(selected_page, DashboardData())
+    except (OSError, ValueError) as exc:
         st.error(f"CommerceIQ could not load its prepared dashboard data: {exc}")
-        st.stop()
 
-    try:
-        selected_page = render_sidebar()
-    except ValueError as exc:
-        st.error(str(exc))
-        st.stop()
 
+def render_page(selected_page: str, data: DashboardData) -> None:
     if selected_page == "Sales Analytics":
         from src.sales_analytics import render_sales_analytics
 

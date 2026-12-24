@@ -1,0 +1,33 @@
+services:
+  commerceiq:
+    build: .
+    image: commerceiq:local
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - type: bind
+        source: ${COMMERCEIQ_BUNDLE:-./.cache/phase5/stage}/data
+        target: /app/data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COMMERCEIQ_BUNDLE:-./.cache/phase5/stage}/models
+        target: /app/models
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COMMERCEIQ_BUNDLE:-./.cache/phase5/stage}/hub
+        target: /app/hub
+        read_only: true
+        bind:
+          create_host_path: false

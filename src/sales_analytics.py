@@ -11,13 +11,15 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.workspace import show_chart
+
 
 NAVY = "#101D35"
 BLUE = "#2563EB"
-CYAN = "#06B6D4"
-GREEN = "#16A34A"
-AMBER = "#F59E0B"
-RED = "#DC2626"
+CYAN = "#0891A8"
+GREEN = "#078466"
+AMBER = "#CF7909"
+RED = "#D13D56"
 MUTED = "#64748B"
 GRID = "#E8EDF4"
 PALETTE = [BLUE, CYAN, GREEN, AMBER, RED, "#7C3AED", "#0F766E"]
@@ -203,7 +205,7 @@ def filter_sales_data(
     selected_ids = set(candidate_orders["order_id"].dropna())
 
     items = data["product_sales"]
-    item_mask = items["order_id"].isin(selected_ids)
+    item_mask = items["order_id"].astype(object).isin(selected_ids)
     if filters.product_category == MISSING_CATEGORY:
         item_mask &= items["product_category_name_english"].isna()
     elif filters.product_category != ALL_CATEGORIES:
@@ -215,7 +217,7 @@ def filter_sales_data(
         selected_ids.intersection_update(candidate_items["order_id"].dropna())
 
     payments = data["payments"]
-    payment_mask = payments["order_id"].isin(selected_ids)
+    payment_mask = payments["order_id"].astype(object).isin(selected_ids)
     if filters.payment_type == MISSING_PAYMENT_TYPE:
         payment_mask &= payments["payment_type"].isna()
     elif filters.payment_type != ALL_PAYMENT_TYPES:
@@ -225,13 +227,13 @@ def filter_sales_data(
         selected_ids.intersection_update(candidate_payments["order_id"].dropna())
 
     filtered_orders = candidate_orders.loc[
-        candidate_orders["order_id"].isin(selected_ids)
+        candidate_orders["order_id"].astype(object).isin(selected_ids)
     ].copy()
     filtered_items = candidate_items.loc[
-        candidate_items["order_id"].isin(selected_ids)
+        candidate_items["order_id"].astype(object).isin(selected_ids)
     ].copy()
     filtered_payments = candidate_payments.loc[
-        candidate_payments["order_id"].isin(selected_ids)
+        candidate_payments["order_id"].astype(object).isin(selected_ids)
     ].copy()
     return filtered_orders, filtered_items, filtered_payments
 
@@ -602,7 +604,7 @@ def _render_revenue_section(
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
             fig.update_xaxes(tickformat="%b %Y")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
             peak = monthly.loc[monthly["revenue"].idxmax()]
             low = monthly.loc[monthly["revenue"].idxmin()]
             st.caption(
@@ -634,7 +636,7 @@ def _render_revenue_section(
             fig.add_hline(y=0, line_color=GRID)
             fig.update_yaxes(ticksuffix="%", zeroline=False)
             fig.update_xaxes(tickformat="%b %Y")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -658,7 +660,7 @@ def _render_revenue_section(
                 hovertemplate="%{x}<br>Revenue: R$ %{y:,.2f}<br>Dates: %{customdata[0]}<extra></extra>"
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Weekly Revenue Distribution</div>', unsafe_allow_html=True)
         st.markdown(
@@ -681,7 +683,7 @@ def _render_revenue_section(
                 hovertemplate="%{x|%d %b %Y}<br>Revenue: R$ %{y:,.2f}<extra></extra>",
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
 
 def _render_category_section(
@@ -714,7 +716,7 @@ def _render_category_section(
                 "<br>Units: %{customdata[1]:,}<extra></extra>"
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Top Categories by Units Sold</div>', unsafe_allow_html=True)
         st.markdown(
@@ -733,7 +735,7 @@ def _render_category_section(
                 color_discrete_sequence=[CYAN],
             )
             fig.update_traces(hovertemplate="%{y}<br>Items: %{x:,}<extra></extra>")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
     left, right = st.columns([0.85, 1.15], gap="medium")
     with left:
@@ -754,7 +756,7 @@ def _render_category_section(
                 "Contribution: %{customdata[0]:.1f}%<br>Units: %{customdata[1]:,}<extra></extra>"
             )
             fig.update_layout(coloraxis_showscale=False)
-            st.plotly_chart(_plot_layout(fig, 370), width="stretch")
+            show_chart(_plot_layout(fig, 370), width="stretch")
     with right:
         st.markdown('<div class="section-title">Top 10 Products by Revenue</div>', unsafe_allow_html=True)
         st.markdown(
@@ -865,7 +867,7 @@ def _render_seller_section(
                 "<br>State: %{customdata[1]}<extra></extra>"
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Top Sellers by Items Sold</div>', unsafe_allow_html=True)
         st.markdown(
@@ -887,7 +889,7 @@ def _render_seller_section(
             fig.update_traces(
                 hovertemplate="%{y}<br>Items: %{x:,}<br>Revenue: R$ %{customdata[0]:,.2f}<extra></extra>"
             )
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
     left, right = st.columns([1.15, 0.85], gap="medium")
     with left:
@@ -950,7 +952,7 @@ def _render_seller_section(
                 hovertemplate="Top %{x} sellers<br>Cumulative revenue: %{y:.1f}%<extra></extra>",
             )
             fig.update_yaxes(ticksuffix="%", rangemode="tozero")
-            st.plotly_chart(_plot_layout(fig, 350), width="stretch")
+            show_chart(_plot_layout(fig, 350), width="stretch")
             top_10_share = performance.head(10)["revenue"].sum(min_count=1) / denominator * 100
             st.caption(
                 f"Top 10 sellers account for {top_10_share:.1f}% of filtered product revenue. "
@@ -998,7 +1000,7 @@ def _render_payment_section(payments: pd.DataFrame) -> None:
                 textinfo="percent",
                 hovertemplate="%{label}<br>%{value:,} records (%{percent})<extra></extra>",
             )
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Recorded Payment Value by Method</div>', unsafe_allow_html=True)
         if performance.empty:
@@ -1019,7 +1021,7 @@ def _render_payment_section(payments: pd.DataFrame) -> None:
                 "<br>Orders: %{customdata[1]:,}<br>Payment value share: %{customdata[2]:.1f}%<extra></extra>"
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
     installment_data = payments.dropna(subset=["payment_installments"]).copy()
     installment_data["payment_installments"] = installment_data[
@@ -1048,7 +1050,7 @@ def _render_payment_section(payments: pd.DataFrame) -> None:
                 color_discrete_sequence=[CYAN],
             )
             fig.update_traces(hovertemplate="%{x} installments<br>%{y:,} records<extra></extra>")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Average Payment by Installment Count</div>', unsafe_allow_html=True)
         if installment_summary.empty:
@@ -1069,7 +1071,7 @@ def _render_payment_section(payments: pd.DataFrame) -> None:
                 hovertemplate="%{x} installments<br>Average: R$ %{y:,.2f}<extra></extra>",
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     st.caption(
         "Payments can contain multiple rows per order. All payment totals and method comparisons are aggregated "
         "directly from payment records and are not joined to item rows."
@@ -1132,7 +1134,7 @@ def _render_freight_section(
                 "<br>Product revenue: R$ %{customdata[1]:,.2f}<extra></extra>"
             )
             fig.update_xaxes(ticksuffix="%")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Item Freight vs Product Price</div>', unsafe_allow_html=True)
         st.markdown(
@@ -1156,7 +1158,7 @@ def _render_freight_section(
             )
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
 
     left, right = st.columns(2, gap="medium")
     with left:
@@ -1178,7 +1180,7 @@ def _render_freight_section(
             )
             fig.update_yaxes(tickprefix="R$ ", tickformat=",.0f")
             fig.update_xaxes(tickformat="%b %Y")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     with right:
         st.markdown('<div class="section-title">Freight by Customer State</div>', unsafe_allow_html=True)
         states = state_performance(items, orders).head(10).sort_values("freight")
@@ -1196,7 +1198,7 @@ def _render_freight_section(
             )
             fig.update_traces(hovertemplate="%{y}<br>Freight: R$ %{x:,.2f}<extra></extra>")
             fig.update_xaxes(tickprefix="R$ ", tickformat=",.0f")
-            st.plotly_chart(_plot_layout(fig), width="stretch")
+            show_chart(_plot_layout(fig), width="stretch")
     st.caption(
         "Freight is a shipping charge. Ratios compare recorded freight with item price and do not represent profit or loss."
     )
@@ -1330,23 +1332,11 @@ def render_sales_analytics(data: Dict[str, pd.DataFrame]) -> None:
         weekdays,
         growth,
     )
-    revenue_tab, category_tab, seller_tab, payment_tab, freight_tab = st.tabs(
-        ["Revenue", "Products & Categories", "Seller Performance", "Payments", "Freight & Logistics"]
-    )
-    with revenue_tab:
-        _render_revenue_section(items, monthly, weekdays)
-    with category_tab:
-        _render_category_section(items, categories)
-    with seller_tab:
-        _render_seller_section(sellers, revenue)
-    with payment_tab:
-        _render_payment_section(payments)
-    with freight_tab:
-        _render_freight_section(items, orders, categories)
+    _render_tabs(items, monthly, weekdays, categories, sellers, revenue, payments, orders)
 
     uncategorized = int(items["product_category_name_english"].isna().sum())
     orders_without_payment = orders.loc[
-        ~orders["order_id"].isin(data["payments"]["order_id"])
+        ~orders["order_id"].astype(object).isin(data["payments"]["order_id"])
     ]["order_id"].nunique()
     invalid_order_dates = int(data["orders"]["order_purchase_timestamp"].isna().sum())
     invalid_item_dates = int(
@@ -1364,3 +1354,26 @@ def render_sales_analytics(data: Dict[str, pd.DataFrame]) -> None:
         f"{invalid_item_dates:,} invalid item dates. "
         "All results describe the available historical dataset, not current market performance."
     )
+
+
+@st.fragment
+def _render_tabs(items, monthly, weekdays, categories, sellers, revenue, payments, orders):
+    revenue_tab, category_tab, seller_tab, payment_tab, freight_tab = st.tabs(
+        ["Revenue", "Products & Categories", "Seller Performance", "Payments", "Freight & Logistics"],
+        key="sales_analytics_tabs", on_change="rerun",
+    )
+    if revenue_tab.open:
+        with revenue_tab:
+            _render_revenue_section(items, monthly, weekdays)
+    if category_tab.open:
+        with category_tab:
+            _render_category_section(items, categories)
+    if seller_tab.open:
+        with seller_tab:
+            _render_seller_section(sellers, revenue)
+    if payment_tab.open:
+        with payment_tab:
+            _render_payment_section(payments)
+    if freight_tab.open:
+        with freight_tab:
+            _render_freight_section(items, orders, categories)
