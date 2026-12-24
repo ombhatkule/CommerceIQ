@@ -63,12 +63,28 @@ def download(url, root):
         restore(file, root)
 
 
-def private_runtime(url):
+def private_runtime(url=None, *, hf=None):
     directory = tempfile.TemporaryDirectory(prefix="commerceiq-")
     try:
-        download(url, Path(directory.name))
+        root = Path(directory.name)
+        if hf:
+            from huggingface_hub import hf_hub_download
+
+            repo, filename, token = hf
+            archive = Path(hf_hub_download(
+                repo_id=repo, repo_type="dataset", filename=filename, token=token,
+                cache_dir=str(root / "download"), endpoint="https://huggingface.co",
+            ))
+            if archive.stat().st_size > LIMIT:
+                raise ValueError("Download too large")
+            restore(archive, root)
+        else:
+            download(url, root)
     except Exception:
         directory.cleanup()
+        if hf:
+            raise ValueError("Private dataset unavailable. Check Hugging Face read access, "
+                             "repository ID, ZIP filename and release checksums.") from None
         # Provider exceptions may include a signed URL. Never display them.
         raise ValueError("Private release unavailable. Check the direct download URL, "
                          "expiry and release checksums.") from None

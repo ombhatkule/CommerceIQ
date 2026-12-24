@@ -84,11 +84,18 @@ def _cloud_directory():
     from cloud_release import private_runtime
 
     try:
+        repo = st.secrets.get("HF_REPO_ID")
+        filename = st.secrets.get("HF_BUNDLE_FILE")
+        token = st.secrets.get("HF_TOKEN")
         url = st.secrets.get("COMMERCEIQ_BUNDLE_URL")
     except FileNotFoundError:
-        url = None
+        repo = filename = token = url = None
+    if repo or filename:
+        if not (repo and filename and token):
+            raise ValueError("Set HF_REPO_ID, HF_BUNDLE_FILE and HF_TOKEN in Streamlit Secrets.")
+        return private_runtime(hf=(repo, filename, token))
     if not url:
-        raise ValueError("Deployment requires COMMERCEIQ_BUNDLE_URL in Streamlit Secrets.")
+        raise ValueError("Set HF_REPO_ID, HF_BUNDLE_FILE and HF_TOKEN or COMMERCEIQ_BUNDLE_URL in Streamlit Secrets.")
     return private_runtime(url)
 
 

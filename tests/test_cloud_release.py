@@ -3,13 +3,32 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import cloud_release as release
 
 
 class DeploymentChecksCloud(TestCase):
+    def test_private_dataset(self):
+        hub = Mock()
+        with TemporaryDirectory() as folder, patch.dict("sys.modules", {"huggingface_hub": hub}):
+            archive = Path(folder) / "bundle.zip"
+            archive.touch()
+            hub.hf_hub_download.return_value = str(archive)
+            settings = ("owner/private", archive.name, "dummy")
+            with patch.object(release, "restore") as restore:
+                with release.private_runtime(hf=settings) as root:
+                    restore.assert_called_once_with(archive, Path(root))
+                    hub.hf_hub_download.assert_called_once_with(
+                        repo_id=settings[0], filename=settings[1], token=settings[2],
+                        repo_type="dataset", cache_dir=str(Path(root) / "download"),
+                        endpoint="https://huggingface.co")
+            hub.hf_hub_download.side_effect = OSError("dummy")
+            with self.assertRaises(ValueError) as error:
+                release.private_runtime(hf=settings)
+            self.assertNotIn("dummy", str(error.exception))
+
     def test_verified_download(self):
         path = Path("data/processed/example.csv")
         files = {path: sha256(b"valid").hexdigest()}

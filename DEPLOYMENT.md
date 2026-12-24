@@ -9,6 +9,25 @@ private ZIP under .cache. It includes all 24 verified runtime files, including
 customer reviews and saved pipelines. Keep it out of Git and public file shares.
 Review what visitors can see and download before enabling public access.
 
+### Private Hugging Face dataset
+
+Upload the ZIP to the root of a private dataset on the main branch. Create a
+fine-grained token with read access only to that dataset. In the hosted app's
+Settings → Secrets, add these top-level entries above any section headings.
+Use the exact uploaded filename and owner. Keep the token out of Git.
+
+```toml
+HF_REPO_ID = "Ombhatkule/commerceiq-data"
+HF_BUNDLE_FILE = "CommerceIQ-private-w_qat5zu.zip"
+HF_TOKEN = "replace-in-Streamlit-only"
+```
+
+Save and reboot. This option takes priority when either dataset setting is present.
+The app verifies the same 24 files as the direct URL option. Reboot after replacing
+the ZIP. Test every page and check live inference separately.
+
+### Alternative signed URL
+
 Upload the ZIP to private object storage and create a read-only signed HTTPS
 GET URL for that object. The URL must return the ZIP directly without redirects,
 cookies or login pages. Add this top-level entry above any sections in the
