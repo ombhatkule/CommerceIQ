@@ -1,0 +1,44 @@
+# Private settings and local credentials
+.streamlit/*
+!.streamlit/config.toml
+!.streamlit/.gitignore
+.env
+.env.*
+*.env
+*secrets*
+*credentials*
+*.pem
+*.key
+*.pfx
+.aws/
+.codex/
+
+# Local runtimes, build outputs and editors
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+*.log
+.vscode/
+.idea/
+.github/modernize/.runtime/
+.DS_Store
+Thumbs.db
+
+# Local datasets, trained binaries and notebooks with unreviewed outputs
+/data/
+/models/
+*.joblib
+*.pkl
+*.ipynb
+.ipynb_checkpoints/

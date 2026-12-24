@@ -1,0 +1,1 @@
+"""CommerceIQ application modules."""
