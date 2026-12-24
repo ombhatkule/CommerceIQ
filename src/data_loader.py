@@ -79,9 +79,25 @@ REQUIRED_COLUMNS = {
 }
 
 
+@st.cache_resource(show_spinner="Preparing verified CommerceIQ data...")
+def _cloud_directory():
+    from cloud_release import private_runtime
+
+    try:
+        url = st.secrets.get("COMMERCEIQ_BUNDLE_URL")
+    except FileNotFoundError:
+        url = None
+    if not url:
+        raise ValueError("Deployment requires COMMERCEIQ_BUNDLE_URL in Streamlit Secrets.")
+    return private_runtime(url)
+
+
 def project_root() -> Path:
-    """Resolve the project root relative to this module, not the current directory."""
-    return Path(__file__).resolve().parents[1]
+    """Prefer the existing local release, including mounted Docker volumes."""
+    root = Path(__file__).resolve().parents[1]
+    if (root / DATA_FILES["orders"]).is_file():
+        return root
+    return Path(_cloud_directory().name)
 
 
 DATE_COLUMNS = {

@@ -3,6 +3,7 @@
 !Dockerfile
 !app.py
 !deploy.py
+!cloud_release.py
 !requirements.txt
 !.streamlit/
 .streamlit/**

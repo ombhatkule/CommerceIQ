@@ -2,6 +2,34 @@
 
 CommerceIQ runs as one Streamlit service. The runtime uses prepared tables and saved artifacts. MySQL, training notebooks and a GPU are unnecessary for this release. Local staging binds to loopback and leaves Groq optional.
 
+## Streamlit Community Cloud
+
+Use Python 3.11 and app.py. Run `python cloud_release.py` locally to create a new
+private ZIP under .cache. It includes all 24 verified runtime files, including
+customer reviews and saved pipelines. Keep it out of Git and public file shares.
+Review what visitors can see and download before enabling public access.
+
+Upload the ZIP to private object storage and create a read-only signed HTTPS
+GET URL for that object. The URL must return the ZIP directly without redirects,
+cookies or login pages. Add this top-level entry above any sections in the
+hosted app's Settings → Secrets, preserving existing entries.
+
+```toml
+COMMERCEIQ_BUNDLE_URL = "replace-with-private-signed-URL"
+```
+
+Save and reboot. Renew the URL before expiry and reboot after changing it.
+Cold starts require a valid URL. When the local orders file is absent the app
+downloads once per resource cache, checks the inventory and SHA-256 hashes,
+and uses a temporary directory. A checksum mismatch requires a matching bundle
+and source revision. Local runs with the orders file keep using the project folder.
+
+Open all eight pages after a cold start. Test live NLP separately on a host
+with enough memory for the existing model. The ZIP excludes Hugging Face
+weights, so first inference requires network access or an existing model cache.
+Groq remains optional. Confirm provider quotas and access controls before
+sharing the app publicly.
+
 ## Prepare the private bundle
 
 Use Python 3.11 from a trusted working copy with the original data, models and local Hugging Face cache. From the repository root in PowerShell, run the following once for a new release.
